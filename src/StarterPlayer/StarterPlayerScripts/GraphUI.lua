@@ -78,10 +78,17 @@ local function drawSegment(layer, x1, y1, x2, y2, width, height, color, thicknes
 	line.Parent = layer
 end
 
--- One-time grid: lines at every integer, bold axes, labels -10..10
+-- One-time grid: lines at every integer, bold axes, labels -10..10.
+-- Returns false if the board has not been laid out yet (AbsoluteSize is
+-- still zero) - drawing then would bake in an empty grid forever.
 local function ensureGrid(area)
 	if area:FindFirstChild("GridLayer") then
-		return
+		return true
+	end
+
+	local width, height = area.AbsoluteSize.X, area.AbsoluteSize.Y
+	if width < 1 or height < 1 then
+		return false
 	end
 
 	local grid = Instance.new("Frame")
@@ -89,8 +96,6 @@ local function ensureGrid(area)
 	grid.Size = UDim2.new(1, 0, 1, 0)
 	grid.BackgroundTransparency = 1
 	grid.Parent = area
-
-	local width, height = area.AbsoluteSize.X, area.AbsoluteSize.Y
 
 	for i = -RANGE, RANGE do
 		local isAxis = (i == 0)
@@ -122,6 +127,8 @@ local function ensureGrid(area)
 		yLabel.Font = Enum.Font.Gotham
 		yLabel.Parent = grid
 	end
+
+	return true
 end
 
 -- Clip a linear segment (from x=-10 to x=10) against the visible y range
@@ -160,7 +167,9 @@ local function renderEquation(parsed)
 		return false
 	end
 
-	ensureGrid(area)
+	if not ensureGrid(area) then
+		return false
+	end
 
 	-- Replace the previous graph (per-player, local only)
 	local old = area:FindFirstChild("GraphLayer")
@@ -189,21 +198,32 @@ local function renderEquation(parsed)
 			drawSegment(layer, parsed.x, -RANGE, parsed.x, RANGE, width, height, GRAPH_COLOR, 3)
 		end
 	elseif parsed.kind == "quadratic" then
-		local segments = 40
-		local prevX, prevY, prevOut
-		for i = 0, segments do
+		-- Sampled curve. A piece that leaves the page is cut exactly where
+		-- it crosses the top/bottom edge (sliding the off-page end straight
+		-- up or down instead bent the curve near the edges).
+		local function cutToPage(xa, ya, xb, yb)
+			if ya > RANGE then
+				return xa + (RANGE - ya) / (yb - ya) * (xb - xa), RANGE
+			elseif ya < -RANGE then
+				return xa + (-RANGE - ya) / (yb - ya) * (xb - xa), -RANGE
+			end
+			return xa, ya
+		end
+
+		local segments = 80
+		local prevX = -RANGE
+		local prevY = parsed.a * prevX * prevX + parsed.b * prevX + parsed.c
+		for i = 1, segments do
 			local x = -RANGE + i * (2 * RANGE / segments)
 			local y = parsed.a * x * x + parsed.b * x + parsed.c
-			local out = (y > RANGE) and 1 or (y < -RANGE) and -1 or 0
-			if i > 0 and not (out ~= 0 and out == prevOut) then
-				drawSegment(
-					layer,
-					prevX, math.clamp(prevY, -RANGE, RANGE),
-					x, math.clamp(y, -RANGE, RANGE),
-					width, height, GRAPH_COLOR, 3
-				)
+			local bothAbove = prevY > RANGE and y > RANGE
+			local bothBelow = prevY < -RANGE and y < -RANGE
+			if not bothAbove and not bothBelow then
+				local ax, ay = cutToPage(prevX, prevY, x, y)
+				local bx, by = cutToPage(x, y, prevX, prevY)
+				drawSegment(layer, ax, ay, bx, by, width, height, GRAPH_COLOR, 3)
 			end
-			prevX, prevY, prevOut = x, y, out
+			prevX, prevY = x, y
 		end
 	end
 
@@ -305,6 +325,13 @@ function GraphUI:CreateUI()
 		self:Graph(inputBox.Text)
 	end)
 
+	-- Pressing Enter (or "Done" on a phone keyboard) graphs too
+	inputBox.FocusLost:Connect(function(enterPressed)
+		if enterPressed then
+			self:Graph(inputBox.Text)
+		end
+	end)
+
 	self.ScreenGui = gui
 end
 
@@ -334,6 +361,10 @@ function GraphUI:Open()
 	if self.ScreenGui then
 		self.ScreenGui.Enabled = true
 	end
+	-- One bonus request per visit to the easel; the server enforces the
+	-- real 5-minute cooldown. (This flag used to stay set for the whole
+	-- play session, so the bonus could only ever be earned once.)
+	bonusSentThisSession = false
 end
 
 function GraphUI:Close()

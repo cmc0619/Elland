@@ -23,7 +23,13 @@ Constants.WORLD = {
 	GROUND_LEVEL = 10, -- Top surface of the base terrain (Y=0 to Y=10)
 	RIVER_START = Vector3.new(-300, 8, -100), -- Slightly below ground for river bed
 	RIVER_END = Vector3.new(300, 8, 100),
+	-- Sideways swing of the river's two S-bends, in studs. NEGATIVE on purpose:
+	-- with +30 the bends followed the Hub->Boutique and Hub->Building Area
+	-- diagonals, so those two paths ran down the middle of the river for
+	-- about 96 studs each. Mirrored, every path simply crosses the water.
+	RIVER_MEANDER_AMPLITUDE = -30,
 	TERRAIN_SIZE = Vector3.new(600, 10, 600),
+	HILL_BASE_RADIUS = 80, -- Ella's Lookout cone at ground level (wide base, gentle slope)
 }
 
 -- Zones with world positions (terrain is Y=0 to Y=10, spawns at Y=12)
@@ -72,6 +78,18 @@ Constants.ZONES = {
 	},
 }
 
+-- The swing under the wishing tree on Ella's Lookout. The seat hangs from
+-- the branch on a rigid hinge (no ropes to tangle or flip), and the server
+-- gently drives it back and forth while somebody is sitting on it.
+Constants.SWING = {
+	BRANCH_HEIGHT = 17, -- Branch height above the hilltop surface
+	PIVOT_OFFSET = 10, -- Studs out from the trunk along the branch
+	SEAT_CLEARANCE = 3, -- Seat height above the hilltop (low enough to hop on)
+	MAX_ANGLE = 26, -- Degrees each side of straight down
+	PERIOD = 3.4, -- Seconds per full back-and-forth
+	RAMP_TIME = 4, -- Seconds to build up to the full swing after sitting down
+}
+
 -- UI Settings
 Constants.UI = {
 	ANIMATION_SPEED = 0.3,
@@ -111,7 +129,10 @@ Constants.NATURE = {
 
 -- Hub extras
 Constants.HUB = {
-	FOUNTAIN_OFFSET = Vector3.new(-16, 0, 24), -- Relative to Hub position, on land
+	-- Relative to the Hub, behind the bench. 31 studs from the river centerline
+	-- and 22 from the nearest path (the old (-16, 0, 24) spot sat on the
+	-- Library path). Re-check both distances if the river or zones move
+	FOUNTAIN_OFFSET = Vector3.new(0, 0, 32),
 }
 
 -- Cobble paths connecting the Hub to each zone (built by PolishBuilder)
@@ -204,7 +225,7 @@ Constants.HUNT = {
 		Vector3.new(30, 12, -40), -- 2: Riverbank near the Hub
 		Vector3.new(200, 13, 200), -- 3: Inside the Fashion Boutique
 		Vector3.new(-40, 13.5, -140), -- 4: Center stage
-		Vector3.new(86, 33, 100), -- 5: Past the obby winner pad (tricky)
+		Vector3.new(34, 33, 100), -- 5: Far edge of the obby winner pad (tricky - finish the course!)
 		Vector3.new(72, 13, -152), -- 6: Nutcracker Plaza corner
 		Vector3.new(-200, 13, 200), -- 7: Inside the Wordle Library
 		Vector3.new(150, 12, -83), -- 8: Behind Ella's House
@@ -242,16 +263,23 @@ Constants.BUILDING_SANDBOX = {
 -- Ella's Obby (workout obstacle course near the Hub)
 Constants.OBBY = {
 	START = Vector3.new(-100, 10, 100), -- Start pad, well clear of the river
-	SPACING = 14, -- Distance between platforms along +X
-	LATERAL_ZIGZAG = 6, -- Side-to-side offset for jump variety
+	-- A default Roblox jump clears roughly 8 studs of gap at this rise, so
+	-- keep the gaps comfortably under that: SPACING 10 with 6-stud platforms
+	-- is a 4-stud gap, plus a 2-stud sidestep (platforms alternate +/-
+	-- LATERAL_ZIGZAG). The old 14/6 layout needed a 10-stud diagonal leap -
+	-- nobody could finish it. This length also ends the course (x = 30)
+	-- before the Pet Corner pen instead of flying over it.
+	SPACING = 10, -- Distance between platform centers along +X
+	LATERAL_ZIGZAG = 4, -- Side-to-side offset for jump variety
 	RISE_PER_PLATFORM = 1.5, -- Course gently climbs
 	PLATFORM_COUNT = 12,
 	PLATFORM_SIZE = Vector3.new(6, 1, 6),
 	CHECKPOINT_STAGES = { 0, 4, 8 }, -- Platforms with respawn checkpoints
 	MOVING_STAGES = { [3] = true, [7] = true }, -- Platforms that slide side to side
 	BLINKING_STAGES = { [5] = true, [6] = true, [9] = true }, -- Platforms that disappear
-	MOVE_AMPLITUDE = 8,
-	MOVE_PERIOD = 4, -- Seconds for a full back-and-forth
+	MOVE_AMPLITUDE = 5,
+	MOVE_PERIOD = 5, -- Seconds for a full back-and-forth
+	RETURN_STAGES = { 4, 8 }, -- Checkpoints that get a ground-level "jump back in" pad
 	BLINK_VISIBLE_TIME = 2.2,
 	BLINK_HIDDEN_TIME = 0.9,
 	WIN_REWARD = 25,
@@ -310,7 +338,7 @@ Constants.SEASONS = {
 			Name = "Winter",
 			StartMonth = 12, StartDay = 1, -- Dec 1
 			EndMonth = 1, EndDay = 6, -- through Jan 6 (wraps the new year)
-			MapSnowRate = 12, -- Gentle map-wide snowfall (particles/sec)
+			MapSnowRate = 300, -- Map-wide snowfall (particles/sec, spread over the whole 570x570 map)
 			NutcrackerSnowMultiplier = 2, -- Boosts the plaza's EXISTING snow (no duplicate emitter)
 			FairyLightColor = Color3.fromRGB(255, 240, 210), -- Warm-white strings on lampposts
 			LamppostColor = Color3.fromRGB(255, 244, 224), -- Lamp heads glow warm-white

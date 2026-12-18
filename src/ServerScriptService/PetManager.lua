@@ -122,9 +122,11 @@ function PetManager:BuildCorner()
 			Color3.fromRGB(180, 130, 80), Enum.Material.Wood
 		)
 		for _, xSign in ipairs({ -1, 1 }) do
+			-- Front rails run from each corner post in to the 6-stud gate
+			-- gap, so each is centered halfway between x = 3 and x = half
 			createPart(
 				corner, "FenceRail", Vector3.new(half - 3, 0.4, 0.4),
-				CFrame.new(center.X + xSign * (half + 3) / 1.15, GROUND_LEVEL + railY, center.Z - half),
+				CFrame.new(center.X + xSign * (half + 3) / 2, GROUND_LEVEL + railY, center.Z - half),
 				Color3.fromRGB(180, 130, 80), Enum.Material.Wood
 			)
 			createPart(
@@ -133,6 +135,15 @@ function PetManager:BuildCorner()
 				Color3.fromRGB(180, 130, 80), Enum.Material.Wood
 			)
 		end
+	end
+
+	-- Gate posts that carry the sign (it used to float in mid-air)
+	for _, xSign in ipairs({ -1, 1 }) do
+		createPart(
+			corner, "GatePost", Vector3.new(0.8, 5, 0.8),
+			CFrame.new(center.X + xSign * 3.4, GROUND_LEVEL + 2.5, center.Z - half),
+			Color3.fromRGB(150, 105, 60), Enum.Material.Wood
+		)
 	end
 
 	-- Sign above the gate
@@ -261,6 +272,19 @@ local function buildPetModel(petDef)
 	return model
 end
 
+-- Workspace/Pets holds every pet model. It is created in Init (not lazily
+-- on the first adoption) because PetFollow.client.lua waits for it when a
+-- player joins - created late, that wait timed out and pets never moved.
+local function getPetsFolder()
+	local folder = Workspace:FindFirstChild("Pets")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "Pets"
+		folder.Parent = Workspace
+	end
+	return folder
+end
+
 -- Spawn (or respawn) the player's active pet into Workspace/Pets
 function PetManager:SpawnPet(player)
 	self:ClearPet(player)
@@ -272,12 +296,7 @@ function PetManager:SpawnPet(player)
 		return
 	end
 
-	local folder = Workspace:FindFirstChild("Pets")
-	if not folder then
-		folder = Instance.new("Folder")
-		folder.Name = "Pets"
-		folder.Parent = Workspace
-	end
+	local folder = getPetsFolder()
 
 	local model = buildPetModel(petDef)
 	model:SetAttribute("OwnerUserId", player.UserId)
@@ -407,28 +426,34 @@ function PetManager:Init(playerDataService, currencyManager)
 		self:HandleEquip(player, petId)
 	end)
 
+	getPetsFolder()
+
 	-- Respawn the active pet with each character (after data is loaded)
-	Players.PlayerAdded:Connect(function(player)
-		player.CharacterAdded:Connect(function()
-			task.spawn(function()
-				-- Wait for PlayerDataService to finish loading
-				while not self.PlayerDataService:GetData(player) and player.Parent do
-					task.wait(0.5)
-				end
-				if player.Parent then
-					task.wait(0.2) -- Let the character settle first
-					self:SpawnPet(player)
-				end
-			end)
-		end)
-	end)
-	for _, player in ipairs(Players:GetPlayers()) do
-		if player.Character then
-			task.spawn(function()
-				task.wait(1)
+	local function onCharacterAdded(player)
+		task.spawn(function()
+			-- Wait for PlayerDataService to finish loading
+			while not self.PlayerDataService:GetData(player) and player.Parent do
+				task.wait(0.5)
+			end
+			if player.Parent then
+				task.wait(0.2) -- Let the character settle first
 				self:SpawnPet(player)
-			end)
+			end
+		end)
+	end
+
+	local function onPlayerAdded(player)
+		player.CharacterAdded:Connect(function()
+			onCharacterAdded(player)
+		end)
+		if player.Character then
+			onCharacterAdded(player)
 		end
+	end
+
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	for _, player in ipairs(Players:GetPlayers()) do
+		onPlayerAdded(player)
 	end
 
 	Players.PlayerRemoving:Connect(function(player)

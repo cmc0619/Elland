@@ -135,13 +135,17 @@ local function buildStageStructure(stage)
 		spot.Parent = head
 	end
 
-	-- Bench seating for the family (3 rows in front of the stage)
+	-- Bench seating for the family (3 rows in front of the stage).
+	-- A Seat's front is its -Z face and the stage is on the +Z side of the
+	-- benches, so each one is turned 180 degrees to face the show (they
+	-- used to face the other way).
 	for row = 1, 3 do
 		for _, xSign in ipairs({ -1, 1 }) do
 			local bench = Instance.new("Seat")
 			bench.Name = "AudienceBench"
 			bench.Size = Vector3.new(8, 1, 2)
-			bench.Position = Vector3.new(center.X + xSign * 6, GROUND_LEVEL + 0.5, center.Z - size.Z / 2 - 6 - row * 4)
+			bench.CFrame = CFrame.new(center.X + xSign * 6, GROUND_LEVEL + 0.5, center.Z - size.Z / 2 - 6 - row * 4)
+				* CFrame.Angles(0, math.rad(180), 0)
 			bench.Anchored = true
 			bench.BrickColor = BrickColor.new("Medium brown")
 			bench.Material = Enum.Material.Wood
@@ -203,15 +207,22 @@ local function buildMicStand(stage)
 end
 
 function StageManager:HandlePerform(player, sparkle)
+	-- The show always goes on (sparkles + billboard); only the COINS are on
+	-- a cooldown. Before, a second press inside two minutes did nothing at
+	-- all, which looked like a broken button.
 	local now = os.time()
 	local last = performPayoutTime[player.UserId] or 0
-	if now - last < STAGE.PERFORM_COOLDOWN then
-		return
-	end
-	performPayoutTime[player.UserId] = now
-
-	if self.CurrencyManager then
-		self.CurrencyManager:AddCurrency(player, STAGE.PERFORM_REWARD, "Stage performance")
+	if now - last >= STAGE.PERFORM_COOLDOWN then
+		performPayoutTime[player.UserId] = now
+		if self.CurrencyManager then
+			self.CurrencyManager:AddCurrency(player, STAGE.PERFORM_REWARD, "Stage performance")
+		end
+	else
+		local notify = ReplicatedStorage:FindFirstChild("NotifyPlayer")
+		if notify then
+			local minutesLeft = math.ceil((STAGE.PERFORM_COOLDOWN - (now - last)) / 60)
+			notify:FireClient(player, "Encore! Stage Coins are ready again in about " .. minutesLeft .. " min.")
+		end
 	end
 
 	sparkle:Emit(50)

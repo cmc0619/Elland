@@ -35,6 +35,43 @@ ClientController.MainHUD = nil
 ClientController.CurrencyLabel = nil
 ClientController.ZoneLabel = nil
 ClientController.ZoneFrame = nil
+ClientController.ToastContainer = nil
+
+--[[
+	Places the top-left label can name as you walk around: the six zones
+	plus the attractions between them. { name, color, position, radius }.
+	Everything comes from Constants, so moving an attraction there moves
+	its label too.
+]]
+local GREEN = Color3.fromRGB(90, 170, 110)
+local function buildPlaces()
+	local places = {}
+
+	local zoneRadius = { EllasLookout = 95, BuildingArea = 60, Hub = 40 }
+	for zoneName, zone in pairs(Constants.ZONES) do
+		table.insert(places, {
+			name = zone.Name,
+			color = zone.Color,
+			position = zone.Position,
+			radius = zoneRadius[zoneName] or 40,
+		})
+	end
+
+	local obby = Constants.OBBY
+	local obbyLength = (obby.PLATFORM_COUNT + 1) * obby.SPACING
+	local function add(name, color, position, radius)
+		table.insert(places, { name = name, color = color, position = position, radius = radius })
+	end
+	add("Ella's Obby", Color3.fromRGB(80, 140, 255), obby.START + Vector3.new(obbyLength / 2, 0, 0), obbyLength / 2 + 14)
+	add("Soccer Pitch", Color3.fromRGB(70, 170, 90), Constants.SOCCER.CENTER, 42)
+	add("Ella's Stage", Color3.fromRGB(170, 90, 200), Constants.STAGE.CENTER, 34)
+	add("Nutcracker Plaza", Color3.fromRGB(200, 70, 70), Constants.NUTCRACKER.CENTER, 26)
+	add("Pet Corner", Color3.fromRGB(230, 170, 70), Constants.PETS.POSITION, 20)
+	add("Ella's Bake Shop", Color3.fromRGB(235, 140, 160), Constants.BAKERY.POSITION, 22)
+	add("Algebra Academy", Color3.fromRGB(150, 110, 230), Constants.ALGEBRA.POSITION, 26)
+
+	return places
+end
 
 -- Remote Events
 local CurrencyChanged
@@ -70,16 +107,16 @@ local function onCurrencyChanged(newAmount, change)
 	ClientController:UpdateCurrencyDisplay()
 end
 
--- Show currency gain animation
-function ClientController:ShowCurrencyGain(amount)
+-- Little "+5 Coins" / "-40 Coins" popup just under the Coins display
+function ClientController:ShowCurrencyPopup(text, color)
 	if not self.MainHUD then return end
 
 	local notification = Instance.new("TextLabel")
-	notification.Size = UDim2.new(0, 200, 0, 40)
-	notification.Position = UDim2.new(1, -220, 0, 80)
-	notification.BackgroundColor3 = Color3.fromRGB(106, 170, 100)
-	notification.Text = "+ " .. amount .. " " .. Constants.CURRENCY_NAME
-	notification.TextSize = 18
+	notification.Size = UDim2.new(0, 150, 0, 32)
+	notification.Position = UDim2.new(0, 270, 0, 122)
+	notification.BackgroundColor3 = color
+	notification.Text = text
+	notification.TextSize = 16
 	notification.Font = Enum.Font.GothamBold
 	notification.TextColor3 = Color3.fromRGB(255, 255, 255)
 	notification.Parent = self.MainHUD
@@ -88,12 +125,11 @@ function ClientController:ShowCurrencyGain(amount)
 	corner.CornerRadius = UDim.new(0, 8)
 	corner.Parent = notification
 
-	-- Animate
 	TweenService:Create(notification, TweenInfo.new(0.3), {
-		Position = UDim2.new(1, -220, 0, 90)
+		Position = UDim2.new(0, 270, 0, 130)
 	}):Play()
 
-	task.wait(2)
+	task.wait(Constants.UI.CURRENCY_DISPLAY_DURATION)
 
 	TweenService:Create(notification, TweenInfo.new(0.3), {
 		BackgroundTransparency = 1,
@@ -104,60 +140,52 @@ function ClientController:ShowCurrencyGain(amount)
 	notification:Destroy()
 end
 
--- Show currency loss animation
+function ClientController:ShowCurrencyGain(amount)
+	self:ShowCurrencyPopup("+ " .. amount .. " " .. Constants.CURRENCY_NAME, Color3.fromRGB(106, 170, 100))
+end
+
 function ClientController:ShowCurrencyLoss(amount)
-	if not self.MainHUD then return end
-
-	local notification = Instance.new("TextLabel")
-	notification.Size = UDim2.new(0, 200, 0, 40)
-	notification.Position = UDim2.new(1, -220, 0, 80)
-	notification.BackgroundColor3 = Color3.fromRGB(237, 66, 69)
-	notification.Text = "- " .. amount .. " " .. Constants.CURRENCY_NAME
-	notification.TextSize = 18
-	notification.Font = Enum.Font.GothamBold
-	notification.TextColor3 = Color3.fromRGB(255, 255, 255)
-	notification.Parent = self.MainHUD
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = notification
-
-	task.wait(2)
-
-	TweenService:Create(notification, TweenInfo.new(0.3), {
-		BackgroundTransparency = 1,
-		TextTransparency = 1
-	}):Play()
-
-	task.wait(0.3)
-	notification:Destroy()
+	self:ShowCurrencyPopup("- " .. amount .. " " .. Constants.CURRENCY_NAME, Color3.fromRGB(237, 66, 69))
 end
 
 -- Generic toast notification (used by world events via NotifyPlayer,
--- e.g. the Nutcracker Plaza tree's "Break a leg, Ella!")
+-- e.g. the Nutcracker Plaza tree's "Break a leg, Ella!").
+-- Toasts stack in a list (two at once used to draw on top of each other)
+-- and wrap + grow to fit long messages instead of running off the ends.
 function ClientController:ShowNotification(text)
-	if not self.MainHUD then return end
+	if not self.ToastContainer or type(text) ~= "string" then return end
 
 	local notification = Instance.new("TextLabel")
-	notification.Size = UDim2.new(0, 320, 0, 44)
-	notification.Position = UDim2.new(0.5, 0, 0, 20)
-	notification.AnchorPoint = Vector2.new(0.5, 0)
+	notification.Size = UDim2.new(1, 0, 0, 0)
+	notification.AutomaticSize = Enum.AutomaticSize.Y
 	notification.BackgroundColor3 = Color3.fromRGB(88, 101, 242)
+	notification.BackgroundTransparency = 1
 	notification.Text = text
-	notification.TextSize = 18
+	notification.TextSize = 16
+	notification.TextWrapped = true
+	notification.TextTransparency = 1
 	notification.Font = Enum.Font.GothamBold
 	notification.TextColor3 = Color3.fromRGB(255, 255, 255)
-	notification.Parent = self.MainHUD
+
+	local padding = Instance.new("UIPadding")
+	padding.PaddingTop = UDim.new(0, 10)
+	padding.PaddingBottom = UDim.new(0, 10)
+	padding.PaddingLeft = UDim.new(0, 14)
+	padding.PaddingRight = UDim.new(0, 14)
+	padding.Parent = notification
 
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 10)
 	corner.Parent = notification
 
-	TweenService:Create(notification, TweenInfo.new(0.3), {
-		Position = UDim2.new(0.5, 0, 0, 30)
+	notification.Parent = self.ToastContainer
+
+	TweenService:Create(notification, TweenInfo.new(0.25), {
+		BackgroundTransparency = 0,
+		TextTransparency = 0
 	}):Play()
 
-	task.wait(Constants.UI.NOTIFICATION_DURATION)
+	task.wait(Constants.UI.NOTIFICATION_DURATION + 0.25)
 
 	TweenService:Create(notification, TweenInfo.new(0.3), {
 		BackgroundTransparency = 1,
@@ -175,11 +203,14 @@ function ClientController:CreateHUD()
 	screenGui.ResetOnSpawn = false
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-	-- Currency Display
+	-- Currency Display. Top-left, on the row under the zone label next to
+	-- the Map button and the note counter. (It used to sit top-right, which
+	-- on a computer is exactly where Roblox draws the player list - the
+	-- leaderboard covered it.)
 	local currencyFrame = Instance.new("Frame")
 	currencyFrame.Name = "CurrencyFrame"
-	currencyFrame.Size = UDim2.new(0, 200, 0, 50)
-	currencyFrame.Position = UDim2.new(1, -220, 0, 20)
+	currencyFrame.Size = UDim2.new(0, 150, 0, 36)
+	currencyFrame.Position = UDim2.new(0, 270, 0, 88)
 	currencyFrame.BackgroundColor3 = Color3.fromRGB(255, 200, 50)
 	currencyFrame.BorderSizePixel = 0
 	currencyFrame.Parent = screenGui
@@ -195,7 +226,7 @@ function ClientController:CreateHUD()
 	currencyLabel.BackgroundTransparency = 1
 	currencyLabel.Text = "0 " .. Constants.CURRENCY_NAME
 	currencyLabel.TextColor3 = Color3.fromRGB(50, 50, 50)
-	currencyLabel.TextSize = 20
+	currencyLabel.TextSize = 17
 	currencyLabel.TextXAlignment = Enum.TextXAlignment.Center
 	currencyLabel.Font = Enum.Font.GothamBold
 	currencyLabel.Parent = currencyFrame
@@ -239,11 +270,28 @@ function ClientController:CreateHUD()
 	zoneHint.TextTransparency = 0.3
 	zoneHint.Parent = zoneFrame
 
-	-- Controls hint (bottom center)
+	-- Toast stack: top-center, below the HUD rows so it never covers them
+	-- on a narrow phone screen
+	local toastContainer = Instance.new("Frame")
+	toastContainer.Name = "Toasts"
+	toastContainer.Size = UDim2.new(0, 340, 0, 0)
+	toastContainer.AutomaticSize = Enum.AutomaticSize.Y
+	toastContainer.Position = UDim2.new(0.5, 0, 0, 172) -- Below the HUD rows and the Coins popup
+	toastContainer.AnchorPoint = Vector2.new(0.5, 0)
+	toastContainer.BackgroundTransparency = 1
+	toastContainer.Parent = screenGui
+
+	local toastLayout = Instance.new("UIListLayout")
+	toastLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	toastLayout.Padding = UDim.new(0, 6)
+	toastLayout.Parent = toastContainer
+
+	-- Controls hint (bottom center). Says the right thing for the device
+	-- and fades away after a little while instead of sitting there forever.
 	local controlsFrame = Instance.new("Frame")
 	controlsFrame.Name = "ControlsFrame"
-	controlsFrame.Size = UDim2.new(0, 400, 0, 80)
-	controlsFrame.Position = UDim2.new(0.5, 0, 1, -100)
+	controlsFrame.Size = UDim2.new(0, 320, 0, 56)
+	controlsFrame.Position = UDim2.new(0.5, 0, 1, -76)
 	controlsFrame.AnchorPoint = Vector2.new(0.5, 0)
 	controlsFrame.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
 	controlsFrame.BackgroundTransparency = 0.3
@@ -258,18 +306,28 @@ function ClientController:CreateHUD()
 	controlsLabel.Size = UDim2.new(1, -20, 1, 0)
 	controlsLabel.Position = UDim2.new(0, 10, 0, 0)
 	controlsLabel.BackgroundTransparency = 1
-	controlsLabel.Text = "Press M to open Map\nLook for glowing objects to interact"
+	controlsLabel.Text = (UserInputService.KeyboardEnabled and "Press M to open the Map" or "Tap Map to travel")
+		.. "\nLook for glowing objects to interact"
 	controlsLabel.TextSize = 14
 	controlsLabel.Font = Enum.Font.Gotham
 	controlsLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 	controlsLabel.TextWrapped = true
 	controlsLabel.Parent = controlsFrame
 
+	task.delay(15, function()
+		TweenService:Create(controlsFrame, TweenInfo.new(1), { BackgroundTransparency = 1 }):Play()
+		local fade = TweenService:Create(controlsLabel, TweenInfo.new(1), { TextTransparency = 1 })
+		fade:Play()
+		fade.Completed:Wait()
+		controlsFrame:Destroy()
+	end)
+
 	screenGui.Parent = playerGui
 	self.MainHUD = screenGui
 	self.CurrencyLabel = currencyLabel
 	self.ZoneLabel = zoneLabel
 	self.ZoneFrame = zoneFrame
+	self.ToastContainer = toastContainer
 
 	print("HUD created")
 end
@@ -290,6 +348,45 @@ function ClientController:UpdateZoneDisplay(zoneName)
 			self.ZoneFrame.BackgroundColor3 = zoneData.Color
 		end
 	end
+end
+
+-- Keep the top-left label in step with where the player actually is. (It
+-- used to say "By the River" forever, wherever you went.)
+function ClientController:StartZoneTracking()
+	local places = buildPlaces()
+	local exploringColor = GREEN
+
+	task.spawn(function()
+		local lastName = nil
+		while true do
+			local character = player.Character
+			local rootPart = character and character:FindFirstChild("HumanoidRootPart")
+			if rootPart and self.ZoneLabel and self.ZoneFrame then
+				local position = rootPart.Position
+				local bestPlace, bestScore = nil, math.huge
+
+				for _, place in ipairs(places) do
+					local dx = position.X - place.position.X
+					local dz = position.Z - place.position.Z
+					local distance = math.sqrt(dx * dx + dz * dz)
+					-- Inside the place's circle; ties go to whichever
+					-- center is proportionally closer
+					local score = distance / place.radius
+					if score < 1 and score < bestScore then
+						bestPlace, bestScore = place, score
+					end
+				end
+
+				local name = bestPlace and bestPlace.name or "Exploring Elland"
+				if name ~= lastName then
+					lastName = name
+					self.ZoneLabel.Text = name
+					self.ZoneFrame.BackgroundColor3 = bestPlace and bestPlace.color or exploringColor
+				end
+			end
+			task.wait(0.5)
+		end
+	end)
 end
 
 -- Set up movement for a character
@@ -462,6 +559,7 @@ function ClientController:Init()
 	pcall(function()
 		self:UpdateCurrencyDisplay()
 		self:UpdateZoneDisplay()
+		self:StartZoneTracking()
 	end)
 
 	-- Finished loading

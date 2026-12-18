@@ -5,16 +5,16 @@
 ## What's in the World (a tour for Ella)
 
 - **By the River (Hub)**: The heart of Elland. A cobble plaza with a welcome sign, a bench, and a splashing **fountain**. Warm lampposts line the cobble paths that lead from here to everywhere else (they even bridge the river).
-- **Ella's Lookout**: A big grassy hill topped by the wishing tree and a working rope swing - the best view in the world. (Psst... look around up here for a golden music note!)
+- **Ella's Lookout**: A big grassy hill topped by the wishing tree and its swing - walk up to it, tap **Sit on Swing**, and it gently swings you back and forth over the best view in the world (jump to hop off). (Psst... look around up here for a golden music note!)
 - **Ella's House**: Home sweet home, with a gabled red roof. Right beside it is the **picnic area**: a checkered blanket, a basket, and seats for a family snack. On the path toward the Lookout there's a golden **photo spot** arch with an ELLAND sign - stand on the violet marker and smile!
 - **Pet Corner** (between the Hub and the soccer pitch): A little fenced pen where you can **adopt a pet** - Puppy, Kitten, Bunny, or Axolotl. Your new friend floats along behind you everywhere you go! Open the Pet Corner again any time to switch which pet follows you, or call it home.
 - **Ella's Bake Shop** (beside Ella's House): A cozy family-recipes shop with a striped awning and a display case of cupcakes. Pick a recipe - Cupcake, Cookies, Brownie, Cinnamon Roll, Pie, or the big Birthday Cake - then **bake it yourself**: click **Stir!**, **Add sprinkles!**, and **Frost!** right on time while the oven bar fills. Perfect timing earns a Coin bonus, and every recipe you bake goes into your recipe book forever.
-- **Music Note Hunt**: 10 glowing golden **music notes** are hidden all over Elland - some easy to spot, some sneaky (has anyone checked behind the house? or past the obby's winner pad?). Each note you touch earns Coins, and finding all 10 earns a big reward with confetti! Your count shows in the corner of the screen.
+- **Music Note Hunt**: 10 glowing golden **music notes** are hidden all over Elland - some easy to spot, some sneaky (has anyone checked behind the house? or past the obby's winner pad?). Each note you touch earns Coins, and finding all 10 earns a big reward with confetti! Your count shows at the top-left of the screen, next to the Map button.
 - **Algebra Academy** (between the Hub and the Wordle Library): A little schoolhouse with a chalkboard and desks. Tap **Practice!** at the **Linear Lab** for a 5-question worksheet - solve for x, find slopes, plug numbers into y = mx + b, find y-intercepts - all multiple choice with a progress bar and a streak counter. Right answers earn Coins (and messages like "Slope superstar!"). Beside the schoolhouse stands the **Graphing Easel**: type any equation - `y=2x+1`, `y=-x+3`, even curvy ones like `y=x^2-4` - and watch it draw itself on the graph paper, axes and all. Your first graph each visit earns Coins!
-- **Wordle Library**: Solve the daily 5-letter word puzzle (6 tries, 50 Coins).
+- **Wordle Library**: Solve the daily 5-letter word puzzle (6 tries, 50 Coins). Any five letters count as a guess, you can type on a real keyboard too, and your finished board stays there to look at until tomorrow's word.
 - **Fashion Boutique**: A pink glass shop where Coins buy hats, capes, sneakers, and more.
-- **Building Area**: Grab the **Build Tool** from the glowing prompt and click to place pastel blocks (they snap neatly to a grid). Press **R** or right-click to remove a block you placed, and use the red prompt to clear your plot and start over. Up to 200 blocks per player; builds reset when the server restarts (saving them forever is a future plan).
-- **Ella's Obby** (near the Hub): A workout obstacle course! Hop across 12 platforms - some slide side to side, some blink in and out - and tag the green checkpoints so you never lose progress. Reach the gold winner pad for confetti and Coins (once every 5 minutes). Your best stage shows on the leaderboard.
+- **Building Area**: Grab the **Build Tool** from the glowing prompt and click to place pastel blocks (they snap neatly to a grid). To remove a block you placed, tap the **Mode** button at the bottom of the screen to switch to Delete and tap the block (on a computer you can also just press **R** or right-click it). Use the red prompt to clear your plot and start over. Up to 200 blocks per player; builds reset when the server restarts (saving them forever is a future plan).
+- **Ella's Obby** (near the Hub): A workout obstacle course! Hop across 12 platforms - some slide side to side, some blink in and out - and tag the green checkpoints so you never lose progress: if you fall, step on the glowing **Back to Stage** pad on the ground under a checkpoint you've reached and it lifts you right back up. Reach the gold winner pad for confetti and Coins (Coins once every 5 minutes). Your best stage shows on the leaderboard.
 - **Soccer Pitch** (near the Hub): Run into the ball to kick it where you're facing! Score in either goal to light up the scoreboard, burst confetti, and earn Coins (once a minute). Goals also count on the leaderboard.
 - **Ella's Stage** (near the Hub): A concert stage with spotlights, a mic stand, and benches for the family. Use **Perform!** at the mic to take a bow: sparkles fly, your name goes up on the *Now Performing* board for 30 seconds, and you earn Coins (every 2 minutes). Feeling braver? Step onto the golden spot and **Host a Talent Show!** - you get 60 seconds in the spotlight while everyone else in the server showers you with **Applause** and **Stars** in the last 30 seconds. The more love you get, the more Coins you earn, confetti rains down, and your best audience reaction is remembered forever. *Grown-ups: real songs can be enabled - see "Stage songs" below.*
 - **Nutcracker Plaza** (near the Hub): A snowy festive corner with a nutcracker soldier statue, candy-cane poles, and a decorated evergreen tree. Touch the tree for a twinkle and a little luck message. It snows here all year round - and even harder in winter!
@@ -82,7 +82,8 @@ Elland/
 │   ├── ReplicatedStorage/
 │   │   └── Shared/
 │   │       ├── Constants.lua       # Shared config: zones, words, shops, attractions
-│   │       └── EquationParser.lua  # Shared equation parser for the Graphing Easel
+│   │       ├── EquationParser.lua  # Shared equation parser for the Graphing Easel
+│   │       └── UIFit.lua           # Shrinks fixed-size menus to fit phone screens
 │   └── StarterPlayer/
 │       └── StarterPlayerScripts/
 │           ├── ClientController.client.lua  # HUD + notifications + client bootstrap
@@ -163,7 +164,7 @@ Constants.SEASONS = {
             Name = "Winter",
             StartMonth = 12, StartDay = 1, -- Dec 1
             EndMonth = 1, EndDay = 6,      -- through Jan 6 (wraps the new year)
-            MapSnowRate = 12,
+            MapSnowRate = 300,
             NutcrackerSnowMultiplier = 2,
             FairyLightColor = ...,
             LamppostColor = ...,
@@ -195,13 +196,13 @@ The golden spot on the stage hosts a 60-second, server-managed show (one at a ti
 The Linear Lab's `AlgebraStartRequest` -> `AlgebraSession` -> `AlgebraAnswer` -> `AlgebraAnswerResult` flow keeps question generation AND scoring on the server; the client only ever sends a choice index and never receives the correct index until after answering. The four generators (solve ax+b=c, slope from two points, evaluate y=mx+b, y-intercept through a point) are built from slope-intercept pieces - **no quadratic generator exists**, so practice is linear-only by construction. +2 Coins per correct answer (session cap 10, 5-minute per-player cooldown, 5-minute session timeout). `AlgebraStats = { Sessions, Correct, BestStreak }` persists.
 
 ### Graphing Easel (GraphUI + shared EquationParser)
-`Shared/EquationParser.lua` tokenizes typed equations into `{kind="linear"|"horizontal"|"vertical"|"quadratic", ...}` - it handles decimals, simple fractions (`3/4x`), negatives, implicit coefficient 1 (`y=x`), and rejects everything else with a friendly message. GraphUI renders client-side onto the easel's `SurfaceGui`: integer grid with bold axes and -10..10 labels, one clipped rotated Frame for lines, and a 40-segment sampled polyline for parabolas. Rendering is local-only, so each interacting player sees their own graph. The first successful graph per session fires `GraphBonusRequest`; the server **re-parses the same string** with the shared module before paying +2 Coins (5-minute cooldown).
+`Shared/EquationParser.lua` tokenizes typed equations into `{kind="linear"|"horizontal"|"vertical"|"quadratic", ...}` - it handles decimals, simple fractions (`3/4x`, `-3/4x`), negatives, implicit coefficient 1 (`y=x`), `x²` and `2*x` spellings, and rejects everything else with a friendly message. GraphUI renders client-side onto the easel's `SurfaceGui`: integer grid with bold axes and -10..10 labels, one clipped rotated Frame for lines, and an 80-segment sampled polyline for parabolas (cut cleanly at the page edge). Rendering is local-only, so each interacting player sees their own graph. The first successful graph per visit to the easel fires `GraphBonusRequest`; the server **re-parses the same string** with the shared module before paying +2 Coins (5-minute cooldown).
 
 ### SeasonManager
 Detects the active season from `os.date` at server start (first match in `Constants.SEASONS.ORDER` whose inclusive date window contains today; windows may wrap the new year), then decorates into `Workspace/SeasonDecorations` and retints existing parts (lampposts, tree canopies, the plaza's snow rate). Runs after all builders; a no-op outside season windows.
 
 ### WordleManager
-Server-authoritative daily Wordle with the Random Words API and a deterministic offline fallback from the vendored word list.
+Server-authoritative daily Wordle with the Random Words API and a deterministic offline fallback from the vendored word list. Any five letters A-Z are accepted as a guess (the API word is usually not in the small vendored list, so list-only validation made the puzzle unwinnable). Each player's word for the day is saved with their progress (`Wordle.TodayWord`) so their board stays consistent across servers, and streaks only continue when the previous win was the day before.
 
 ### Fashion Boutique (FashionUI + CurrencyManager)
 Shop items live once in `Constants.FASHION.ITEMS`; the client sends only an item ID and the server validates price/ownership/funds, charges, grants, and replies via `PurchaseResult`.
@@ -213,13 +214,13 @@ Pets live once in `Constants.PETS.LIST`. Adoption uses its own remote pair (`Pet
 Recipes live once in `Constants.BAKERY.ITEMS`. Baking is a two-step activity: `BakeStartRequest` validates recipe/ownership/funds and starts a server-side timer; the client plays a progress-bar minigame with timed **Stir! / Add sprinkles! / Frost!** clicks; `BakeCompleteRequest` is rejected if it arrives faster than `MIN_COMPLETION_TIME`, otherwise the server charges, saves the recipe to `BakeryItems`, and toasts "Fresh out of the oven!". Clicking every step in time pays a small bonus with a 2-minute per-player cooldown.
 
 ### Music Note Hunt (HuntManager + HuntClient)
-Ten note positions live in `Constants.HUNT.NOTES` (none underwater). Touching a note records its index in `HuntNotes` (persisted, once per player), pays Coins, and toasts progress. All 10 pays the big reward, bursts confetti at the player, and sets `HuntCompleted`. The server fires `HuntNoteUpdate` on join and after each pickup; `HuntClient` hides that player's collected notes locally and shows a small HUD counter.
+Ten note positions live in `Constants.HUNT.NOTES` (none underwater). Touching a note records its index in `HuntNotes` (persisted, once per player), pays Coins, and toasts progress. All 10 pays the big reward, bursts confetti at the player, and sets `HuntCompleted`. The server fires `HuntNoteUpdate` on join and after each pickup; `HuntClient` hides that player's collected notes locally, shows a small HUD counter, and does the spin/bob animation (the server keeps the notes still, so the animation costs no network traffic).
 
 ### BuildingSandbox
-The "Get Build Tool" prompt hands out a code-created Tool. `BuildToolClient` reports clicks (place) and R/right-clicks (delete); the server re-validates everything: plot bounds (the 80x80 platform), 2-stud grid snap, 200-block cap per player, and a placement rate limit. Blocks live in `Workspace/PlayerBuilds/<UserId>` and only their owner can delete them. **Builds are session-only** - persisting them via DataStore is future work.
+The "Get Build Tool" prompt hands out a code-created Tool. `BuildToolClient` reports clicks/taps (place, or delete when its on-screen Mode button is switched to Delete) and R/right-clicks (delete); the server re-validates everything: plot bounds (the 80x80 platform), 2-stud grid snap, 200-block cap per player, and a placement rate limit. Blocks live in `Workspace/PlayerBuilds/<UserId>` and only their owner can delete them. **Builds are session-only** - persisting them via DataStore is future work.
 
 ### ObbyManager
-12-platform course with zigzag jumps, two sine-driven moving platforms (Heartbeat loop), three blinking platforms (staggered timers), and checkpoint pads at stages 0/4/8. Checkpoints write a leaderstats "Obby Stage" value; on death the player respawns at their highest checkpoint (ZoneManager only force-teleports to the Hub on the *first* spawn). The winner pad pays Coins with a 5-minute cooldown and fires confetti.
+12-platform course with zigzag jumps, two sine-driven moving platforms (Heartbeat loop), three blinking platforms (staggered timers), and checkpoint pads at stages 0/4/8. Gaps are sized from `Constants.OBBY` so every jump is makeable with a default Roblox jump, and moving platforms carry their riders. Checkpoints save the current run's stage (leaderstats "Obby Stage" keeps the session best); the ground-level "Back to Stage N" pads return a fallen player to a checkpoint they have reached, and dying *on the course* respawns at the highest checkpoint (ZoneManager only force-teleports to the Hub on the *first* spawn). The winner pad fires confetti every time, pays Coins with a 5-minute cooldown, and starts a fresh run.
 
 ### SoccerManager
 Touching the ball punts it along the character's look direction (server-side, per-player debounce) and remembers the last kicker. Invisible goal detectors award that player a leaderboard goal, scoreboard credit, confetti, and Coins (1-minute payout cooldown). A watchdog loop resets the ball if it leaves the pitch area or falls out of the world.
@@ -231,10 +232,10 @@ Touching the ball punts it along the character's look direction (server-side, pe
 The plaza tree's touch handler twinkles the star light and fires the shared `NotifyPlayer` RemoteEvent; `ClientController:ShowNotification` renders the toast ("Break a leg, Ella!"), reusing the HUD notification style. PetManager, BakeryManager, HuntManager, TalentShowManager, and AlgebraManager reuse the same channel.
 
 ### ZoneManager
-Teleportation between zones via `Constants.ZONES[*].SpawnName`. Players teleport to the Hub on first spawn only.
+Teleportation between zones via `Constants.ZONES[*].SpawnName`. Only the Hub's SpawnLocation is enabled (the others are teleport targets), so every join and respawn lands at the Hub; a seated player is stood up before teleporting.
 
 ### InteractionManager
-Creates the `OpenWordleUI` / `OpenFashionUI` RemoteEvents and the glowing prompts for the Wordle Library, Fashion Boutique, and the swing. (The Pet Corner, Bake Shop, Talent Show, and Algebra Academy own their prompts in their managers; the sandbox owns the Build Tool prompts.)
+Creates the `OpenWordleUI` / `OpenFashionUI` RemoteEvents and the glowing prompts for the Wordle Library, Fashion Boutique, and the swing. The swing prompt seats the player (`Seat:Sit`), and a Heartbeat loop drives the swing's hinge servo along a sine wave (`Constants.SWING`) while the seat is occupied. (The Pet Corner, Bake Shop, Talent Show, and Algebra Academy own their prompts in their managers; the sandbox owns the Build Tool prompts.)
 
 ## Development Workflow
 
@@ -250,15 +251,15 @@ Creates the `OpenWordleUI` / `OpenFashionUI` RemoteEvents and the glowing prompt
 - [ ] Pet Corner: adopt a pet (Coins charged), it follows and bobs; switch/dismiss works; it returns after respawn
 - [ ] Bake Shop: bake a recipe (minigame bar + timed clicks), item lands in the recipe book, perfect bonus respects cooldown
 - [ ] Music notes: touch pays Coins + toast; counter updates; collected notes stay hidden after rejoin; all 10 pays the big reward + confetti
-- [ ] Build Tool places/deletes blocks only inside the plot; Clear My Plot works
-- [ ] Obby checkpoints save stage; dying respawns at the checkpoint; winner pad pays (then respects cooldown)
+- [ ] Build Tool places/deletes blocks only inside the plot (Mode button on touch, R/right-click on a computer); Clear My Plot works
+- [ ] Obby: every jump is makeable; moving platforms carry you; "Back to Stage" pads lift you to a reached checkpoint; winner pad pays (then respects cooldown)
 - [ ] Soccer ball kicks toward facing direction; goals update scoreboard and pay (then cooldown)
 - [ ] Stage Perform! pays, sparkles, and updates the billboard
 - [ ] Talent Show: host prompt starts a show (toast to all), voting panel appears for others in the last 30s, votes are rate-limited, payout + confetti + results toast at the end, 10-min cooldown between shows
 - [ ] Algebra Academy: Linear Lab serves 5 linear-only questions, correct answers pay +2 Coins (cap 10), wrong answers reveal the answer, cooldown enforced; stats persist after rejoin
 - [ ] Graphing Easel: `y=2x+1` draws a line, `y=x^2-4` draws a parabola, `x=-2` draws vertical, garbage shows the friendly error; first graph pays +2 Coins (then cooldown)
 - [ ] Nutcracker tree twinkles and shows the toast notification
-- [ ] The swing still swings; no trees/grass inside the river water
+- [ ] The swing: "Sit on Swing" seats you, the swing eases into a gentle back-and-forth, jumping gets you off and it settles; no trees/grass inside the river water
 - [ ] (In Dec 1-Jan 6, or with a tweaked test window) Winter: map-wide snow, fairy lights on lampposts, snow-tinted canopies, heavier plaza snow
 
 ## Not Yet Implemented

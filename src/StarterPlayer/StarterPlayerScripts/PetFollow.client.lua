@@ -20,12 +20,9 @@ local Constants = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild(
 
 local PETS = Constants.PETS
 
-local petsFolder = Workspace:WaitForChild("Pets", 30)
-if not petsFolder then
-	-- PetManager always creates the folder on Init; if it never appears
-	-- the server is not running the pet feature, so just idle.
-	return
-end
+-- PetManager creates this folder when the server starts. No timeout: a
+-- timed wait that gives up would leave every pet frozen for this player.
+local petsFolder = Workspace:WaitForChild("Pets")
 
 RunService.Heartbeat:Connect(function(dt)
 	local t = os.clock()

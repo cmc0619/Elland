@@ -200,9 +200,14 @@ local function buildSnow(parent, center)
 	emitterPart.Transparency = 1
 
 	local snow = Instance.new("ParticleEmitter")
+	-- Emitters shoot out of the part's TOP face by default, which sent the
+	-- snow drifting up into the sky. Bottom = it actually falls.
+	snow.EmissionDirection = Enum.NormalId.Bottom
 	snow.Rate = 30
-	snow.Lifetime = NumberRange.new(6, 9)
-	snow.Speed = NumberRange.new(2.5, 4)
+	-- The emitter floats 28 studs up: 3-4 studs/s for 9-12 s carries every
+	-- flake to the plaza floor instead of having most vanish in mid-air
+	snow.Lifetime = NumberRange.new(9, 12)
+	snow.Speed = NumberRange.new(3, 4)
 	snow.SpreadAngle = Vector2.new(15, 15)
 	snow.Size = NumberSequence.new(0.45)
 	snow.Transparency = NumberSequence.new(0.15)

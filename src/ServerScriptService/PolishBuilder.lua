@@ -126,6 +126,15 @@ function PolishBuilder:BuildPaths(parent)
 
 	local lamppostCounter = 0
 
+	-- The Lookout path stops where the hill starts rising - the old path
+	-- (and its lampposts) carried on at ground level, buried inside the hill.
+	local hillPos = Constants.ZONES.EllasLookout.Position
+	local hillRadius = Constants.WORLD.HILL_BASE_RADIUS - 2
+	local function isInsideHill(x, z)
+		local dx, dz = x - hillPos.X, z - hillPos.Z
+		return dx * dx + dz * dz < hillRadius * hillRadius
+	end
+
 	for zoneName, zone in pairs(Constants.ZONES) do
 		if zoneName ~= "Hub" then
 			local to2D = Vector3.new(zone.Position.X, 0, zone.Position.Z)
@@ -138,6 +147,9 @@ function PolishBuilder:BuildPaths(parent)
 
 			for i = 0, segmentCount - 1 do
 				local segPos = hub2D + dir * (i * step + step / 2)
+				if isInsideHill(segPos.X, segPos.Z) then
+					break
+				end
 
 				local segment = Instance.new("Part")
 				segment.Name = "PathSegment"
@@ -186,12 +198,12 @@ function PolishBuilder:BuildFountain(parent)
 	basin.Material = Enum.Material.Marble
 	basin.Parent = fountain
 
-	-- Water surface inside the basin
+	-- Water surface, a touch above the basin rim (coplanar tops z-fight)
 	local water = Instance.new("Part")
 	water.Name = "Water"
 	water.Shape = Enum.PartType.Cylinder
 	water.Size = Vector3.new(0.6, 13.5, 13.5)
-	water.CFrame = CFrame.new(Vector3.new(pos.X, GROUND_LEVEL + 2.2, pos.Z)) * CFrame.Angles(0, 0, math.rad(90))
+	water.CFrame = CFrame.new(Vector3.new(pos.X, GROUND_LEVEL + 2.3, pos.Z)) * CFrame.Angles(0, 0, math.rad(90))
 	water.Anchored = true
 	water.CanCollide = false
 	water.Transparency = 0.25

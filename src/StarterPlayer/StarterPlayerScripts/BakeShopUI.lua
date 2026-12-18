@@ -20,6 +20,7 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 local Constants = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Constants"))
+local UIFit = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UIFit"))
 
 local BakeShopUI = {}
 BakeShopUI.IsOpen = false
@@ -62,6 +63,8 @@ function BakeShopUI:CreateUI()
 	container.BackgroundColor3 = Color3.fromRGB(255, 244, 232)
 	container.BorderSizePixel = 0
 	container.Parent = screenGui
+	-- Shrink the whole panel to fit small (phone) screens
+	UIFit.Apply(container, 520, 460)
 
 	local containerCorner = Instance.new("UICorner")
 	containerCorner.CornerRadius = UDim.new(0, 16)
@@ -210,7 +213,14 @@ function BakeShopUI:CreateRecipeRow(parent, item, order)
 		if self.BakedItems[item.Id] or self.IsBaking then
 			return
 		end
+		-- One start request at a time: a quick double-tap (or tapping two
+		-- recipes) before the server answers would start two bakes at once
+		local now = os.clock()
+		if self.StartRequestedAt and now - self.StartRequestedAt < 3 then
+			return
+		end
 		if BakeStartRequest then
+			self.StartRequestedAt = now
 			BakeStartRequest:FireServer(item.Id)
 		end
 	end)
@@ -274,6 +284,7 @@ function BakeShopUI:RunMinigame(itemId, duration, steps)
 	panel.BackgroundColor3 = Color3.fromRGB(255, 250, 240)
 	panel.BorderSizePixel = 0
 	panel.Parent = self.ScreenGui
+	UIFit.Apply(panel, 380, 220)
 
 	local panelCorner = Instance.new("UICorner")
 	panelCorner.CornerRadius = UDim.new(0, 14)
@@ -428,7 +439,11 @@ function BakeShopUI:Init()
 	-- Bake accepted by the server: run the minigame
 	if BakeStartResult then
 		BakeStartResult.OnClientEvent:Connect(function(result)
+			self.StartRequestedAt = nil
 			if result.success then
+				if self.IsBaking then
+					return -- Already running a minigame; never stack a second panel
+				end
 				task.spawn(function()
 					self:RunMinigame(result.itemId, result.duration, result.steps)
 				end)

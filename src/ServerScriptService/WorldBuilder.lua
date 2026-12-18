@@ -62,7 +62,7 @@ function WorldBuilder:CreateRiver()
 		local basePos = riverStart + (dir * (totalDist * t))
 
 		-- Add meandering (sine wave perpendicular to river direction)
-		local meanderOffset = math.sin(t * math.pi * 4) * 30
+		local meanderOffset = math.sin(t * math.pi * 4) * Constants.WORLD.RIVER_MEANDER_AMPLITUDE
 		local pos = basePos + (perp * meanderOffset)
 
 		-- FIRST: Carve the river channel into the terrain.
@@ -110,7 +110,7 @@ function WorldBuilder:CreateEllasLookout()
 	local hillHeight = hillTopY - hillBaseY -- 60 studs tall
 	local hillCenterX = pos.X
 	local hillCenterZ = pos.Z
-	local baseRadius = 80 -- Wide base for gentle slope
+	local baseRadius = Constants.WORLD.HILL_BASE_RADIUS -- Wide base for gentle slope
 
 	-- Create hill using stacked cylinders (creates a cone shape).
 	-- NOTE: Terrain:FillCylinder's axis runs along the CFrame's Z axis,
@@ -177,88 +177,107 @@ function WorldBuilder:CreateEllasLookout()
 	foliage.BrickColor = BrickColor.new("Dark green")
 	foliage.Parent = tree
 
-	-- Swing branch
+	-- Swing branch, long enough to stick out past the trunk so the swing
+	-- hangs clear of it
+	local swing = Constants.SWING
 	local branch = Instance.new("Part")
 	branch.Name = "SwingBranch"
-	-- Swing branch, long enough to stick out past the foliage (radius 10) so
-	-- the swing hangs clear of the leaves instead of into them
 	branch.Size = Vector3.new(16, 1, 1)
-	branch.Position = Vector3.new(hillCenterX + 8, surfaceY + 17, hillCenterZ) -- At foliage level
+	branch.Position = Vector3.new(hillCenterX + 8, surfaceY + swing.BRANCH_HEIGHT, hillCenterZ)
 	branch.Anchored = true
 	branch.Material = Enum.Material.Wood
 	branch.BrickColor = BrickColor.new("Brown")
 	branch.Parent = tree
 
-	-- Swing seat hangs DIRECTLY BELOW the branch so the ropes start
-	-- vertical and the seat swings as a proper pendulum. (The old build
-	-- offset the seat 10 studs sideways with only 8-stud ropes, which
-	-- left the ropes permanently taut and the swing broken.)
+	--[[
+		The swing is a RIGID pendulum: seat + two rope parts welded into one
+		assembly that hangs from the branch on a single HingeConstraint.
+
+		Why not RopeConstraints (the old build)? Ropes only limit distance,
+		so a seated player (whose weight sits ABOVE the seat) tipped the seat
+		over and ended up upside down, and nothing ever pushed the swing, so
+		it never actually swung. A hinge can only rotate about one axis - the
+		branch - so the seat cannot flip or twist, and its built-in servo
+		lets InteractionManager drive a smooth back-and-forth while somebody
+		is sitting on it.
+
+		The swing arc runs along world Z (perpendicular to the branch, like a
+		real tree swing), so it can never hit the trunk.
+	]]
+	local pivot = Vector3.new(hillCenterX + swing.PIVOT_OFFSET, branch.Position.Y, hillCenterZ)
+	local seatY = surfaceY + swing.SEAT_CLEARANCE
+
 	local seat = Instance.new("Seat")
 	seat.Name = "SwingSeat"
-	seat.Size = Vector3.new(4, 0.5, 2)
-	local seatPos = branch.Position + Vector3.new(0, -8, 0)
-	-- Rotate 90 degrees on Y so the sitter faces outward from the trunk.
-	-- NOTE: this maps seat-local +X to world -Z (and -X to world +Z).
-	seat.CFrame = CFrame.new(seatPos) * CFrame.Angles(0, math.rad(90), 0)
+	seat.Size = Vector3.new(5, 0.5, 2) -- Wide enough that the ropes clear the sitter's arms
+	-- A Seat's front is its -Z face. Turn it 180 degrees so the sitter
+	-- faces +Z, looking out over Elland instead of off the back of the map.
+	seat.CFrame = CFrame.new(pivot.X, seatY, pivot.Z) * CFrame.Angles(0, math.rad(180), 0)
 	seat.Anchored = false
+	seat.Material = Enum.Material.Wood
 	seat.BrickColor = BrickColor.new("Medium brown")
 	seat.Parent = tree
 
-	-- Attachments on the seat (top face, left/right edges)
-	local seatAttachL = Instance.new("Attachment")
-	seatAttachL.Name = "SeatAttachL"
-	seatAttachL.Position = Vector3.new(-1.5, 0.25, 0) -- World Z + 1.5 (seat rotated 90°)
-	seatAttachL.Parent = seat
+	-- Rope parts: purely visual, welded to the seat so they swing with it
+	local ropeBottom = seatY + seat.Size.Y / 2
+	local ropeLength = pivot.Y - ropeBottom
+	for _, xSign in ipairs({ -1, 1 }) do
+		local rope = Instance.new("Part")
+		rope.Name = "SwingRope"
+		rope.Size = Vector3.new(0.25, ropeLength, 0.25)
+		rope.Position = Vector3.new(pivot.X + xSign * 2.3, ropeBottom + ropeLength / 2, pivot.Z)
+		rope.Anchored = false
+		rope.CanCollide = false
+		rope.CanTouch = false
+		rope.CanQuery = false
+		rope.Massless = true
+		rope.Material = Enum.Material.Fabric
+		rope.BrickColor = BrickColor.new("Brick yellow")
+		rope.Parent = tree
 
-	local seatAttachR = Instance.new("Attachment")
-	seatAttachR.Name = "SeatAttachR"
-	seatAttachR.Position = Vector3.new(1.5, 0.25, 0) -- World Z - 1.5 (seat rotated 90°)
-	seatAttachR.Parent = seat
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = seat
+		weld.Part1 = rope
+		weld.Parent = rope
+	end
 
-	-- Attachments on the branch, aligned vertically with the seat attachments.
-	-- Because the seat is rotated 90° on Y, SeatAttachL sits on the world +Z
-	-- side and SeatAttachR on the world -Z side, so the branch attachments use
-	-- matching Z signs to keep each rope straight (uncrossed).
-	local branchAttachL = Instance.new("Attachment")
-	branchAttachL.Name = "BranchAttachL"
-	branchAttachL.Position = Vector3.new(0, -0.5, 1.5)
-	branchAttachL.Parent = branch
+	-- Hinge: both attachments sit at the pivot with identical world
+	-- orientation; the hinge rotates about the attachments' X axis, which
+	-- is world X here (along the branch).
+	local pivotCFrame = CFrame.new(pivot)
 
-	local branchAttachR = Instance.new("Attachment")
-	branchAttachR.Name = "BranchAttachR"
-	branchAttachR.Position = Vector3.new(0, -0.5, -1.5)
-	branchAttachR.Parent = branch
+	local branchAttach = Instance.new("Attachment")
+	branchAttach.Name = "SwingPivot"
+	branchAttach.CFrame = branch.CFrame:ToObjectSpace(pivotCFrame)
+	branchAttach.Parent = branch
 
-	-- Rope constraints connect seat to branch (Visible draws the rope)
-	local rope1 = Instance.new("RopeConstraint")
-	rope1.Attachment0 = branchAttachL
-	rope1.Attachment1 = seatAttachL
-	rope1.Length = 7.5
-	rope1.Visible = true
-	rope1.Parent = seat
+	local seatAttach = Instance.new("Attachment")
+	seatAttach.Name = "SwingPivot"
+	seatAttach.CFrame = seat.CFrame:ToObjectSpace(pivotCFrame)
+	seatAttach.Parent = seat
 
-	local rope2 = Instance.new("RopeConstraint")
-	rope2.Attachment0 = branchAttachR
-	rope2.Attachment1 = seatAttachR
-	rope2.Length = 7.5
-	rope2.Visible = true
-	rope2.Parent = seat
+	local hinge = Instance.new("HingeConstraint")
+	hinge.Name = "SwingHinge"
+	hinge.Attachment0 = branchAttach
+	hinge.Attachment1 = seatAttach
+	hinge.LimitsEnabled = true
+	hinge.LowerAngle = -(swing.MAX_ANGLE + 6)
+	hinge.UpperAngle = swing.MAX_ANGLE + 6
+	hinge.ActuatorType = Enum.ActuatorType.Servo
+	hinge.ServoMaxTorque = math.huge
+	hinge.AngularSpeed = 3 -- rad/s cap; the drive loop never asks for more than ~1
+	hinge.AngularResponsiveness = 20
+	hinge.TargetAngle = 0 -- Hangs straight down until someone sits
+	hinge.Parent = seat
 
 	tree.Parent = Workspace
 
 	-- Create spawn location at base of hill (on the flat ground, not on the slope)
-	local spawn = Instance.new("SpawnLocation")
-	spawn.Name = "LookoutSpawn"
-	spawn.Size = Vector3.new(6, 1, 6)
-	spawn.Position = Vector3.new(hillCenterX - 100, 12, hillCenterZ) -- Out from hill base
-	spawn.Anchored = true
-	spawn.Transparency = 0.5
-	spawn.BrickColor = BrickColor.new("Bright green")
-	spawn.CanCollide = true -- IMPORTANT: Must be true so players don't fall through
-	spawn.Duration = 0 -- Remove ForceField
-	spawn.Parent = Workspace
+	-- (-90 degrees: arriving players face +X, looking up at the hill)
+	self:CreateSpawn("LookoutSpawn", Vector3.new(hillCenterX - 100, 12, hillCenterZ),
+		BrickColor.new("Bright green"), -90)
 
-	print("Ella's Lookout created - cone hill with working swing")
+	print("Ella's Lookout created - cone hill with the wishing tree and swing")
 end
 
 --[[
@@ -338,15 +357,24 @@ function WorldBuilder:BuildStructure(config)
 	-- Roof
 	local wallTop = wallY + wallHeight / 2
 	if config.GabledRoof then
-		local roofY = wallTop + 4
-		for _, angle in ipairs({ 90, -90 }) do
+		-- Two wedges meeting at a ridge that runs front-to-back. A wedge's
+		-- tall face is its +Z (Back) face and it slopes down toward -Z, so
+		-- each half is turned to put its tall face on the ridge:
+		--   Orientation Y = +90 -> local +Z points to world +X (the -X half)
+		--   Orientation Y = -90 -> local +Z points to world -X (the +X half)
+		-- After the turn, the wedge's X size runs along the house depth and
+		-- its Z size covers half the house width (plus a 1-stud eave).
+		local roofHeight = 8
+		local halfWidth = sizeX / 2 + 1
+		for _, side in ipairs({ -1, 1 }) do
 			local roof = Instance.new("WedgePart")
 			roof.Name = "Roof"
-			roof.Size = Vector3.new(1, 8, sizeZ + 7)
-			roof.Position = Vector3.new(pos.X, roofY, pos.Z)
-			roof.Orientation = Vector3.new(0, angle, 0)
+			roof.Size = Vector3.new(sizeZ + 2, roofHeight, halfWidth)
+			roof.CFrame = CFrame.new(pos.X + side * halfWidth / 2, wallTop + roofHeight / 2, pos.Z)
+				* CFrame.Angles(0, math.rad(-90 * side), 0)
 			roof.Anchored = true
 			roof.BrickColor = config.RoofColor
+			roof.Material = Enum.Material.Slate
 			roof.Parent = model
 		end
 	else
@@ -385,12 +413,19 @@ function WorldBuilder:BuildStructure(config)
 	return model
 end
 
--- Helper: create a spawn location for a zone
-function WorldBuilder:CreateSpawn(name, position, color)
+-- Helper: create a spawn location for a zone.
+-- facingDegrees (optional) turns the pad about Y; characters arrive facing
+-- the pad's -Z direction, so 180 makes them face +Z.
+-- Only the Hub pad is ENABLED: with six enabled neutral spawns Roblox picks
+-- one at random on every join and respawn. The other pads are just the
+-- teleport targets ZoneManager looks up by name.
+function WorldBuilder:CreateSpawn(name, position, color, facingDegrees)
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name = name
 	spawn.Size = Vector3.new(6, 1, 6)
-	spawn.Position = position
+	spawn.CFrame = CFrame.new(position) * CFrame.Angles(0, math.rad(facingDegrees or 0), 0)
+	spawn.Enabled = (name == Constants.ZONES.Hub.SpawnName)
+	spawn.Neutral = true
 	spawn.Anchored = true
 	spawn.Transparency = 0.5
 	spawn.BrickColor = color
@@ -417,7 +452,7 @@ function WorldBuilder:CreateEllasHouse()
 		Door = true,
 	})
 
-	self:CreateSpawn("HouseSpawn", pos + Vector3.new(0, 2, -20), BrickColor.new("Light yellow"))
+	self:CreateSpawn("HouseSpawn", pos + Vector3.new(0, 2, -20), BrickColor.new("Light yellow"), 180)
 
 	print("Ella's House created")
 end
@@ -439,7 +474,7 @@ function WorldBuilder:CreateWordleLibrary()
 		SignTextColor = Color3.fromRGB(100, 50, 150),
 	})
 
-	self:CreateSpawn("LibrarySpawn", pos + Vector3.new(0, 2, -22), BrickColor.new("Lavender"))
+	self:CreateSpawn("LibrarySpawn", pos + Vector3.new(0, 2, -22), BrickColor.new("Lavender"), 180)
 
 	print("Wordle Library created")
 end
@@ -463,7 +498,7 @@ function WorldBuilder:CreateFashionBoutique()
 		SignTextColor = Color3.fromRGB(255, 100, 150),
 	})
 
-	self:CreateSpawn("BoutiqueSpawn", pos + Vector3.new(0, 2, -22), BrickColor.new("Pink"))
+	self:CreateSpawn("BoutiqueSpawn", pos + Vector3.new(0, 2, -22), BrickColor.new("Pink"), 180)
 
 	print("Fashion Boutique created")
 end
@@ -510,7 +545,7 @@ function WorldBuilder:CreateHub()
 	local bench = Instance.new("Part")
 	bench.Name = "Bench"
 	bench.Size = Vector3.new(6, 2, 2)
-	bench.Position = hubCenter + Vector3.new(0, 3.5, 8) -- On top of platform
+	bench.Position = hubCenter + Vector3.new(0, 3, 8) -- Resting on the platform (top at Y=12)
 	bench.Anchored = true
 	bench.BrickColor = BrickColor.new("Brown")
 	bench.Parent = Workspace
@@ -524,18 +559,22 @@ function WorldBuilder:CreateHub()
 	sign.BrickColor = BrickColor.new("White")
 	sign.Parent = Workspace
 
-	local signGui = Instance.new("SurfaceGui")
-	signGui.Face = Enum.NormalId.Front
-	signGui.Parent = sign
+	-- Text on BOTH faces: players spawn facing -Z, so they see the sign's
+	-- Back face first (Front-only text greeted them with a blank board).
+	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+		local signGui = Instance.new("SurfaceGui")
+		signGui.Face = face
+		signGui.Parent = sign
 
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, 0, 1, 0)
-	label.BackgroundTransparency = 1
-	label.Text = "Welcome to\nELLAND"
-	label.TextScaled = true
-	label.Font = Enum.Font.GothamBold
-	label.TextColor3 = Color3.fromRGB(100, 150, 255)
-	label.Parent = signGui
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.new(1, 0, 1, 0)
+		label.BackgroundTransparency = 1
+		label.Text = "Welcome to\nELLAND"
+		label.TextScaled = true
+		label.Font = Enum.Font.GothamBold
+		label.TextColor3 = Color3.fromRGB(100, 150, 255)
+		label.Parent = signGui
+	end
 
 	-- Spawn location ON TOP of platform (platform top is Y=12, spawn center at Y=12.5)
 	local spawn = self:CreateSpawn("HubSpawn", hubCenter + Vector3.new(0, 2.5, 0), BrickColor.new("Bright green"))

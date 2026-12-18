@@ -11,8 +11,8 @@
 	  x = c           -> { kind = "vertical", x }
 	  y = ax^2 + bx + c -> { kind = "quadratic", a, b, c }
 	Coefficients may be integers, decimals, simple fractions (3/4x),
-	negative, or implicit 1 (y=x). Returns (nil, friendlyError) for
-	anything else.
+	negative (-3/4x), or implicit 1 (y=x). "x²" and "2*x" are understood
+	as "x^2" and "2x". Returns (nil, friendlyError) for anything else.
 ]]
 
 local EquationParser = {}
@@ -20,27 +20,38 @@ local EquationParser = {}
 local MAX_COEFF = 1000 -- Keep silly inputs (y=99999999x) off the easel
 local FRIENDLY_ERROR = "Try something like y=2x+1 or y=x^2-4"
 
--- Parse a signed coefficient string: "", "+", "-", "2", "0.5", "3/4"
+-- Parse a signed coefficient string: "", "-", "2", "-0.5", "3/4", "-3/4".
+-- A bare sign means an implicit 1 ("-x" is -1x); the caller only allows
+-- that when a variable follows.
 local function parseCoeff(text)
-	if text == "" or text == "+" then
-		return 1
+	local sign = 1
+	if string.sub(text, 1, 1) == "-" then
+		sign = -1
+		text = string.sub(text, 2)
 	end
-	if text == "-" then
-		return -1
+	if text == "" then
+		return sign
 	end
+
 	local num, den = string.match(text, "^([%d%.]+)/([%d%.]+)$")
 	if num then
 		local n, d = tonumber(num), tonumber(den)
 		if n and d and d ~= 0 then
-			return n / d
+			return sign * n / d
 		end
 		return nil
 	end
-	return tonumber(text)
+
+	-- Digits and dots only: keeps tonumber from accepting a second sign
+	if not string.match(text, "^[%d%.]+$") then
+		return nil
+	end
+	local value = tonumber(text)
+	return value and sign * value or nil
 end
 
 -- Accumulate an expression into a*x^2 + b*x + c.
--- Returns a, b, c or nil if any term is unparseable.
+-- Returns { a, b, c } or nil if any term is unparseable.
 local function parsePolynomial(expr)
 	-- Turn "8x-2" into "8x+-2" so every term splits cleanly on "+"
 	expr = string.gsub(expr, "%-", "+-")
@@ -51,9 +62,14 @@ local function parsePolynomial(expr)
 
 	local a, b, c = 0, 0, 0
 	for term in string.gmatch(expr, "[^%+]+") do
-		local coeffText, varPart = string.match(term, "^([%-%d%.%/]*)(.*)$")
+		local coeffText, varPart = string.match(term, "^([%-%d%./]*)(.*)$")
 		local coeff = parseCoeff(coeffText)
 		if not coeff then
+			return nil
+		end
+		-- A constant needs an actual number: "y=2x-" and "y=--2" used to
+		-- sneak through as if the dangling "-" meant -1.
+		if varPart == "" and not string.find(coeffText, "%d") then
 			return nil
 		end
 		if varPart == "x^2" then
@@ -66,7 +82,7 @@ local function parsePolynomial(expr)
 			return nil -- "x^3", "xy", "2*x", stray letters, ...
 		end
 	end
-	return a, b, c
+	return { a = a, b = b, c = c }
 end
 
 -- EquationParser.Parse(raw) -> resultTable or (nil, errorMessage)
@@ -75,8 +91,16 @@ function EquationParser.Parse(raw)
 		return nil, FRIENDLY_ERROR
 	end
 
+	if #raw > 80 then
+		return nil, FRIENDLY_ERROR
+	end
+
 	local input = string.lower(raw)
 	input = string.gsub(input, "%s+", "")
+	-- Things a phone keyboard likes to produce
+	input = string.gsub(input, "²", "^2") -- x squared typed as a superscript
+	input = string.gsub(input, "−", "-") -- "real" minus sign
+	input = string.gsub(input, "%*x", "x") -- 2*x -> 2x
 	if #input == 0 or #input > 40 then
 		return nil, FRIENDLY_ERROR
 	end
@@ -86,10 +110,11 @@ function EquationParser.Parse(raw)
 		return nil, FRIENDLY_ERROR
 	end
 
-	local a, b, c = parsePolynomial(rhs)
-	if not a then
+	local poly = parsePolynomial(rhs)
+	if not poly then
 		return nil, FRIENDLY_ERROR
 	end
+	local a, b, c = poly.a, poly.b, poly.c
 
 	if math.abs(a) > MAX_COEFF or math.abs(b) > MAX_COEFF or math.abs(c) > MAX_COEFF then
 		return nil, "Those numbers are too big for our easel!"

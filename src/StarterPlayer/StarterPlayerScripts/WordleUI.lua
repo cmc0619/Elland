@@ -4,6 +4,7 @@
 	"Premium" Design Edition
 ]]
 
+local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -25,6 +26,20 @@ WordleUI.CurrentGuess = ""
 WordleUI.CurrentRow = 1
 WordleUI.GuessBoxes = {}
 WordleUI.KeyboardButtons = {}
+-- Busy = waiting on the server or playing the reveal animation. Keys are
+-- ignored meanwhile, so a double-tapped ENTER can't burn two guesses.
+WordleUI.Busy = false
+-- Finished = today's puzzle is over (won or out of attempts)
+WordleUI.Finished = false
+-- Bumped on every Open/Close so delayed work from an earlier session
+-- (reveal animations, fades, timeouts) can tell it is stale and stop.
+WordleUI.SessionToken = 0
+WordleUI.MessageToken = 0
+-- Best status shown so far per keyboard key: 1 absent, 2 present, 3 correct
+WordleUI.KeyRank = {}
+
+local STATUS_RANK = { absent = 1, present = 2, correct = 3 }
+local TYPING_ACTION = "WordleTyping"
 
 -- Modern Color Palette
 local COLORS = {
@@ -287,24 +302,76 @@ function WordleUI:CreateUI()
 	print("Wordle UI created")
 end
 
--- Handle key press
+local function statusColor(status)
+	if status == "correct" then
+		return COLORS.CORRECT
+	elseif status == "present" then
+		return COLORS.PRESENT
+	end
+	return COLORS.ABSENT
+end
+
+-- Color a keyboard key, never downgrading (green stays green, yellow never
+-- drops back to grey)
+function WordleUI:PaintKey(letter, status, animate)
+	local keyButton = self.KeyboardButtons[letter]
+	local rank = STATUS_RANK[status] or 1
+	if not keyButton or rank <= (self.KeyRank[letter] or 0) then
+		return
+	end
+	self.KeyRank[letter] = rank
+
+	local goal = {
+		BackgroundColor3 = statusColor(status),
+		TextColor3 = Color3.fromRGB(255, 255, 255),
+	}
+	if animate then
+		TweenService:Create(keyButton, TweenInfo.new(0.4), goal):Play()
+	else
+		keyButton.BackgroundColor3 = goal.BackgroundColor3
+		keyButton.TextColor3 = goal.TextColor3
+	end
+end
+
+-- Show a finished/filled cell without animation
+function WordleUI:PaintBox(row, col, letterData)
+	local box = self.GuessBoxes[row] and self.GuessBoxes[row][col]
+	if not box then
+		return
+	end
+	box.Rotation = 0
+	box.BackgroundColor3 = statusColor(letterData.status)
+	box:FindFirstChild("UIStroke").Transparency = 1
+	local letter = box:FindFirstChild("Letter")
+	letter.Text = letterData.letter
+	letter.TextColor3 = Color3.fromRGB(255, 255, 255)
+end
+
+-- Handle key press (on-screen keys and the physical keyboard)
 function WordleUI:HandleKeyPress(key)
+	if not self.IsOpen or self.Busy or self.Finished then
+		return
+	end
+	if not self.GuessBoxes[self.CurrentRow] then
+		return
+	end
+
 	if key == "ENTER" then
 		self:SubmitGuess()
 	elseif key == "<" then
-		if #self.CurrentGuess > 0 then
-			self.CurrentGuess = self.CurrentGuess:sub(1, -2)
+		if string.len(self.CurrentGuess) > 0 then
+			self.CurrentGuess = string.sub(self.CurrentGuess, 1, -2)
 			self:UpdateDisplay()
 		end
 	else
 		-- Letter
-		if #self.CurrentGuess < Constants.WORDLE.WORD_LENGTH then
+		if string.len(self.CurrentGuess) < Constants.WORDLE.WORD_LENGTH then
 			self.CurrentGuess = self.CurrentGuess .. key
 
 			-- Pop animation for typing. Tween the letter's TextSize, not the
 			-- box Size: the UIGridLayout owns cell sizes and would fight a
 			-- Size tween.
-			local box = self.GuessBoxes[self.CurrentRow][#self.CurrentGuess]
+			local box = self.GuessBoxes[self.CurrentRow][string.len(self.CurrentGuess)]
 			local letter = box and box:FindFirstChild("Letter")
 			if letter then
 				letter.TextSize = 34
@@ -320,13 +387,18 @@ end
 
 -- Update the display
 function WordleUI:UpdateDisplay()
+	local rowBoxes = self.GuessBoxes[self.CurrentRow]
+	if not rowBoxes then
+		return
+	end
+
 	for col = 1, Constants.WORDLE.WORD_LENGTH do
-		local box = self.GuessBoxes[self.CurrentRow][col]
+		local box = rowBoxes[col]
 		local letter = box:FindFirstChild("Letter")
 		local stroke = box:FindFirstChild("UIStroke")
 
-		if col <= #self.CurrentGuess then
-			letter.Text = self.CurrentGuess:sub(col, col)
+		if col <= string.len(self.CurrentGuess) then
+			letter.Text = string.sub(self.CurrentGuess, col, col)
 			stroke.Color = COLORS.ACTIVE
 			stroke.Thickness = 2
 		else
@@ -339,41 +411,79 @@ end
 
 -- Submit guess
 function WordleUI:SubmitGuess()
-	if #self.CurrentGuess ~= Constants.WORDLE.WORD_LENGTH then
+	if string.len(self.CurrentGuess) ~= Constants.WORDLE.WORD_LENGTH then
 		self:FlashMessage("Not enough letters")
 		-- Flash the row borders to indicate the rejection (a positional
 		-- shake would fight the UIGridLayout)
 		local rowBoxes = self.GuessBoxes[self.CurrentRow]
 		for _, box in pairs(rowBoxes) do
 			local stroke = box:FindFirstChild("UIStroke")
-			local originalColor = stroke.Color
 			stroke.Color = COLORS.ABSENT
 			task.delay(0.2, function()
-				stroke.Color = originalColor
+				stroke.Color = COLORS.ACTIVE
+				self:UpdateDisplay()
 			end)
 		end
 		return
 	end
 
+	-- Lock the keyboard until the server answers (and the reveal finishes)
+	self.Busy = true
+	self.SubmitCount = (self.SubmitCount or 0) + 1
+	local submitId = self.SubmitCount
+	self.PendingSubmit = submitId
+	self.PendingSession = self.SessionToken
 	WordleGuess:FireServer(self.CurrentGuess)
+
+	-- Safety net: never stay locked forever if the reply gets lost. Rather
+	-- than guessing whether the server counted the guess, ask it for the
+	-- real board (HandleNewGame repaints it and unlocks the keys).
+	task.delay(8, function()
+		if self.PendingSubmit == submitId and self.PendingSession == self.SessionToken then
+			self.PendingSubmit = nil
+			self:SetMessage("Checking with the library...")
+			if WordleNewGame then
+				WordleNewGame:FireServer()
+			end
+		end
+	end)
 end
 
 -- Handle result from server
 function WordleUI:HandleResult(data)
-	if not data.success then
+	-- Only the answer to the guess THIS open board is waiting on counts.
+	-- (If the board was closed or reopened meanwhile, the fresh state the
+	-- server sends on open already includes that guess.)
+	if not self.IsOpen or type(data) ~= "table"
+		or self.PendingSubmit == nil or self.PendingSession ~= self.SessionToken then
+		return
+	end
+	self.PendingSubmit = nil -- Tells the safety net above that the answer arrived
+
+	if not data.success or type(data.result) ~= "table" then
+		self.Busy = false
 		self:FlashMessage(data.error or "Something went wrong")
 		return
 	end
 
+	local token = self.SessionToken
+	local row = self.CurrentRow
+
 	-- Reveal animation. Flip via Rotation instead of Size so the tween
 	-- doesn't fight the UIGridLayout, which owns cell sizes.
 	for col, letterData in ipairs(data.result) do
-		local box = self.GuessBoxes[self.CurrentRow][col]
+		local box = self.GuessBoxes[row] and self.GuessBoxes[row][col]
+		if not box then
+			break
+		end
 		local letter = box:FindFirstChild("Letter")
 		local stroke = box:FindFirstChild("UIStroke")
 
 		-- Cascading delay
 		task.wait(0.2)
+		if self.SessionToken ~= token then
+			return -- UI was closed/reopened mid-reveal; that session owns the board now
+		end
 
 		-- Flip part 1: rotate away
 		local tween1 = TweenService:Create(box, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
@@ -381,90 +491,122 @@ function WordleUI:HandleResult(data)
 		})
 		tween1:Play()
 		tween1.Completed:Wait()
-
-		-- Determine color
-		local color = COLORS.ABSENT
-		if letterData.status == "correct" then
-			color = COLORS.CORRECT
-		elseif letterData.status == "present" then
-			color = COLORS.PRESENT
+		if self.SessionToken ~= token then
+			return
 		end
 
 		-- Apply state while flipped
-		box.BackgroundColor3 = color
+		box.BackgroundColor3 = statusColor(letterData.status)
 		stroke.Transparency = 1 -- Hide border on filled cells
+		letter.Text = letterData.letter
 		letter.TextColor3 = Color3.fromRGB(255, 255, 255) -- White text on colored bg
 
 		-- Flip part 2: rotate back
-		local tween2 = TweenService:Create(box, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		TweenService:Create(box, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 			Rotation = 0
-		})
-		tween2:Play()
+		}):Play()
 
-		-- Update keyboard (never downgrade a green key back to yellow/grey)
-		local keyButton = self.KeyboardButtons[letterData.letter]
-		if keyButton then
-			local formatColor = color
-			if keyButton.BackgroundColor3 == COLORS.CORRECT then
-				formatColor = COLORS.CORRECT
-			end
-
-			TweenService:Create(keyButton, TweenInfo.new(0.4), {
-				BackgroundColor3 = formatColor,
-				TextColor3 = Color3.fromRGB(255, 255, 255)
-			}):Play()
-		end
+		self:PaintKey(letterData.letter, letterData.status, true)
 	end
 
 	if data.complete then
-		task.wait(1)
+		self.Finished = true
+		self.Busy = false
 
 		local msg
 		if data.won then
 			local flavor = {"Genius", "Magnificent", "Impressive", "Splendid", "Great", "Phew"}
-			msg = flavor[math.min(data.attempts, #flavor)]
+			msg = flavor[math.min(data.attempts, #flavor)] .. "!"
 			if data.reward then
-				msg = msg .. "\n+" .. data.reward .. " " .. Constants.CURRENCY_NAME
+				msg = msg .. "  +" .. data.reward .. " " .. Constants.CURRENCY_NAME
 			end
 		else
 			-- The server's message contains the actual answer
 			msg = data.message or "Out of attempts!"
 		end
 
-		self.MessageLabel.Text = msg
-		self.MessageLabel.TextTransparency = 0
-
-		task.wait(4)
-		self:Close()
+		-- The message stays up and the board stays open so the player can
+		-- look at their finished puzzle; they close it when they're ready.
+		self:SetMessage(msg .. "  Come back tomorrow!")
 	else
-		self.CurrentRow = self.CurrentRow + 1
+		self.CurrentRow = row + 1
 		self.CurrentGuess = ""
+		self.Busy = false
 	end
+end
+
+-- Show a message that stays until something replaces it
+function WordleUI:SetMessage(text)
+	self.MessageToken = self.MessageToken + 1
+	-- Stop a fade that is already running, or it would carry on and make
+	-- this new message invisible
+	if self.MessageFade then
+		self.MessageFade:Cancel()
+		self.MessageFade = nil
+	end
+	self.MessageLabel.Text = text
+	self.MessageLabel.TextTransparency = 0
 end
 
 -- Flash message on screen
 function WordleUI:FlashMessage(text)
-	self.MessageLabel.Text = text
-	self.MessageLabel.TextTransparency = 0
+	self:SetMessage(text)
+	local token = self.MessageToken
 
-	-- Fade out after delay
+	-- Fade out after delay (unless a newer message took over)
 	task.delay(1.5, function()
-		TweenService:Create(self.MessageLabel, TweenInfo.new(1), {TextTransparency = 1}):Play()
+		if self.MessageToken == token then
+			self.MessageFade = TweenService:Create(self.MessageLabel, TweenInfo.new(1), {TextTransparency = 1})
+			self.MessageFade:Play()
+		end
 	end)
+end
+
+-- Physical keyboard support. While the board is open the letter keys are
+-- SUNK so typing a guess doesn't also walk the character around (WASD) or
+-- pop the zone map open (M).
+function WordleUI:BindTyping()
+	local keyCodes = { Enum.KeyCode.Return, Enum.KeyCode.KeypadEnter, Enum.KeyCode.Backspace }
+	for byte = string.byte("A"), string.byte("Z") do
+		table.insert(keyCodes, Enum.KeyCode[string.char(byte)])
+	end
+
+	ContextActionService:BindActionAtPriority(TYPING_ACTION, function(_, inputState, inputObject)
+		if inputState == Enum.UserInputState.Begin then
+			local keyCode = inputObject.KeyCode
+			if keyCode == Enum.KeyCode.Return or keyCode == Enum.KeyCode.KeypadEnter then
+				self:HandleKeyPress("ENTER")
+			elseif keyCode == Enum.KeyCode.Backspace then
+				self:HandleKeyPress("<")
+			else
+				self:HandleKeyPress(keyCode.Name)
+			end
+		end
+		return Enum.ContextActionResult.Sink
+	end, false, Enum.ContextActionPriority.High.Value, table.unpack(keyCodes))
+end
+
+function WordleUI:UnbindTyping()
+	ContextActionService:UnbindAction(TYPING_ACTION)
 end
 
 -- Open Wordle UI
 function WordleUI:Open()
 	if self.IsOpen then return end
-	self.IsOpen = true
-
 	if not self.ScreenGui then self:CreateUI() end
+
+	self.IsOpen = true
+	self.SessionToken = self.SessionToken + 1
+	local token = self.SessionToken
+
 	self.ScreenGui.Enabled = true
 
 	self.CurrentGuess = ""
 	self.CurrentRow = 1
-	self.MessageLabel.Text = "Guess the Wordle"
-	self.MessageLabel.TextTransparency = 0
+	self.Finished = false
+	self.PendingSubmit = nil
+	self.Busy = true -- Until the server sends today's board (HandleNewGame)
+	self:SetMessage("Opening today's puzzle...")
 
 	-- Reset visual state of grid
 	for row = 1, Constants.WORDLE.MAX_ATTEMPTS do
@@ -482,10 +624,13 @@ function WordleUI:Open()
 	end
 
 	-- Reset Keyboard
+	table.clear(self.KeyRank)
 	for _, button in pairs(self.KeyboardButtons) do
 		button.BackgroundColor3 = COLORS.KEY_BG
 		button.TextColor3 = COLORS.TEXT
 	end
+
+	self:BindTyping()
 
 	-- Entrance Animation
 	self.Dimmer.BackgroundTransparency = 1
@@ -501,11 +646,22 @@ function WordleUI:Open()
 
 	-- Request State
 	if WordleNewGame then WordleNewGame:FireServer() end
+
+	-- If the board never arrives, say so instead of sitting there locked
+	task.delay(8, function()
+		if self.SessionToken == token and self.Busy and not self.Finished and self.CurrentRow == 1
+			and self.MessageLabel.Text == "Opening today's puzzle..." then
+			self:SetMessage("Couldn't reach the library - close and try again")
+		end
+	end)
 end
 
 -- Close Wordle UI
 function WordleUI:Close()
+	if not self.IsOpen then return end
 	self.IsOpen = false
+	self.SessionToken = self.SessionToken + 1
+	self:UnbindTyping()
 
 	-- Exit Animation
 	local tweenDim = TweenService:Create(self.Dimmer, TweenInfo.new(0.3), {BackgroundTransparency = 1})
@@ -517,43 +673,50 @@ function WordleUI:Close()
 	tweenCont:Play()
 
 	tweenCont.Completed:Wait()
-	self.ScreenGui.Enabled = false
+
+	-- Only hide if it wasn't reopened during the exit animation (hiding
+	-- then would leave the UI open-but-invisible until the next rejoin)
+	if not self.IsOpen then
+		self.ScreenGui.Enabled = false
+	end
 end
 
--- Handle new game state (restore grid)
+-- Handle new game state (restore today's board, finished or not)
 function WordleUI:HandleNewGame(data)
-	if data.complete then
-		self.MessageLabel.Text = "Come back tomorrow"
-		self.MessageLabel.TextTransparency = 0
-		task.wait(2)
-		self:Close()
-	else
-		-- Restore previous attempts (no animation)
-		for i, guess in ipairs(data.guesses) do
-			self.CurrentRow = i + 1
+	if not self.IsOpen or type(data) ~= "table" then
+		return
+	end
+
+	local guesses = type(data.guesses) == "table" and data.guesses or {}
+
+	-- Restore previous attempts (no animation)
+	for i, guess in ipairs(guesses) do
+		if type(guess) == "table" and type(guess.result) == "table" then
 			for col, letterData in ipairs(guess.result) do
-				local box = self.GuessBoxes[i][col]
-
-				local color = COLORS.ABSENT
-				if letterData.status == "correct" then color = COLORS.CORRECT
-				elseif letterData.status == "present" then color = COLORS.PRESENT end
-
-				box.BackgroundColor3 = color
-				box:FindFirstChild("UIStroke").Transparency = 1
-				local letter = box:FindFirstChild("Letter")
-				letter.Text = letterData.letter
-				letter.TextColor3 = Color3.fromRGB(255, 255, 255)
-
-				-- Keyboard update
-				local keyButton = self.KeyboardButtons[letterData.letter]
-				if keyButton then
-					if letterData.status == "correct" or keyButton.BackgroundColor3 ~= COLORS.CORRECT then
-						keyButton.BackgroundColor3 = color
-						keyButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-					end
-				end
+				self:PaintBox(i, col, letterData)
+				self:PaintKey(letterData.letter, letterData.status, false)
 			end
 		end
+	end
+
+	self.CurrentRow = #guesses + 1
+	self.CurrentGuess = ""
+	self.PendingSubmit = nil
+	self.Busy = false
+	self:UpdateDisplay() -- Clears any half-typed letters left in the new current row
+
+	if data.complete then
+		self.Finished = true
+		if data.won then
+			self:SetMessage("You solved today's Wordle! Come back tomorrow.")
+		elseif data.answer then
+			self:SetMessage("Today's word was " .. tostring(data.answer) .. ". Come back tomorrow!")
+		else
+			self:SetMessage("That's today's Wordle done. Come back tomorrow!")
+		end
+	else
+		self.Finished = false
+		self:SetMessage("Guess the Wordle")
 	end
 end
 
