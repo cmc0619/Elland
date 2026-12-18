@@ -98,15 +98,38 @@ local function signTerm(value)
 	return "- " .. math.abs(value)
 end
 
+-- Format the right-hand side of a line for a prompt: "2x + 3", "x - 4",
+-- "-x", "3x" (no "1x", no "+ 0")
+local function formatLinear(m, b)
+	local text
+	if m == 1 then
+		text = "x"
+	elseif m == -1 then
+		text = "-x"
+	else
+		text = m .. "x"
+	end
+	if b ~= 0 then
+		text = text .. " " .. signTerm(b)
+	end
+	return text
+end
+
 -- Build 4 unique integer options (correct + plausible distractors) and
 -- shuffle them. Returns (options, correctIndex).
 local function buildOptions(correct, distractors)
+	-- "+ 0" turns a negative zero (e.g. -x when x is 0) into plain 0;
+	-- otherwise it prints as "-0" and shows up as a bogus fifth answer.
+	correct = correct + 0
 	local options = { correct }
 	local seen = { [tostring(correct)] = true }
 
 	for _, candidate in ipairs(distractors) do
 		if #options >= 4 then
 			break
+		end
+		if type(candidate) == "number" then
+			candidate = candidate + 0
 		end
 		if type(candidate) == "number" and candidate == math.floor(candidate) and not seen[tostring(candidate)] then
 			seen[tostring(candidate)] = true
@@ -140,7 +163,7 @@ local function genSolveForX()
 	local b = rng:NextInteger(-9, 9)
 	local c = a * x + b
 
-	local prompt = "Solve for x:  " .. a .. "x " .. signTerm(b) .. " = " .. c
+	local prompt = "Solve for x:  " .. formatLinear(a, b) .. " = " .. c
 	local options, correctIndex = buildOptions(x, { x + 1, x - 1, -x, x + 2 })
 	return prompt, options, correctIndex
 end
@@ -172,7 +195,7 @@ local function genEvaluate()
 	local x = rng:NextInteger(-5, 5)
 	local answer = m * x + b
 
-	local prompt = "If y = " .. m .. "x " .. signTerm(b) .. ", what is y when x = " .. x .. "?"
+	local prompt = "If y = " .. formatLinear(m, b) .. ", what is y when x = " .. x .. "?"
 	-- Distractors: sign flip on b, b/m swap, off-by-one
 	local options, correctIndex = buildOptions(answer, { m * x - b, b * x + m, answer + 1, answer - 1 })
 	return prompt, options, correctIndex
@@ -239,10 +262,13 @@ local function buildDesk(parent, position)
 		createPart(parent, "DeskLeg", Vector3.new(0.4, 2.4, 0.4),
 			CFrame.new(position + offset), Color3.fromRGB(150, 105, 60), Enum.Material.Wood)
 	end
+	-- The chalkboard is on the +Z wall, so the student sits on the -Z side
+	-- of the desk, turned 180 degrees (a Seat faces its own -Z) to look at
+	-- the board over the desk. (They used to sit with their backs to it.)
 	local seat = Instance.new("Seat")
 	seat.Name = "DeskSeat"
 	seat.Size = Vector3.new(2, 1, 2)
-	seat.Position = position + Vector3.new(0, 0.5, 2.4)
+	seat.CFrame = CFrame.new(position + Vector3.new(0, 0.5, -2.4)) * CFrame.Angles(0, math.rad(180), 0)
 	seat.Anchored = true
 	seat.Color = Color3.fromRGB(150, 105, 60)
 	seat.Material = Enum.Material.Wood
@@ -430,14 +456,36 @@ end
 -- Linear Lab session flow (server generates AND validates; client sends indexes)
 --------------------------------------------------------------------------------
 
+-- Send a worksheet to the client: prompts + options ONLY (never the
+-- correct index), plus where the player is up to so a reopened panel
+-- carries on from the same question.
+local function sendSession(player, session)
+	local payload = {}
+	for i, question in ipairs(session.questions) do
+		payload[i] = { prompt = question.prompt, options = question.options }
+	end
+
+	AlgebraSession:FireClient(player, {
+		success = true,
+		questions = payload,
+		total = #session.questions,
+		current = session.current,
+		streak = session.streak,
+		coinsPerCorrect = ALGEBRA.COINS_PER_CORRECT,
+	})
+end
+
 function AlgebraManager:HandleStartRequest(player)
 	if activeSessions[player.UserId] then
-		-- Resume an in-progress session instead of erroring
+		-- Resume an in-progress worksheet. (This used to answer "Finish your
+		-- current worksheet first!" - but closing the panel had already
+		-- thrown the questions away on the client, so there was nothing to
+		-- finish and the Lab stayed locked until the session timed out.)
 		local session = activeSessions[player.UserId]
 		if os.clock() - session.startedAt > ALGEBRA.SESSION_TIMEOUT then
 			activeSessions[player.UserId] = nil
 		else
-			AlgebraSession:FireClient(player, { success = false, error = "Finish your current worksheet first!" })
+			sendSession(player, session)
 			return
 		end
 	end
@@ -454,9 +502,8 @@ function AlgebraManager:HandleStartRequest(player)
 		return
 	end
 
-	local questions = generateQuestions(ALGEBRA.QUESTIONS_PER_SESSION)
-	activeSessions[player.UserId] = {
-		questions = questions,
+	local session = {
+		questions = generateQuestions(ALGEBRA.QUESTIONS_PER_SESSION),
 		current = 1,
 		streak = 0,
 		bestStreak = 0,
@@ -464,19 +511,9 @@ function AlgebraManager:HandleStartRequest(player)
 		coins = 0,
 		startedAt = os.clock(),
 	}
+	activeSessions[player.UserId] = session
 
-	-- Client payload: prompts + options ONLY (never the correct index)
-	local payload = {}
-	for i, question in ipairs(questions) do
-		payload[i] = { prompt = question.prompt, options = question.options }
-	end
-
-	AlgebraSession:FireClient(player, {
-		success = true,
-		questions = payload,
-		total = #questions,
-		coinsPerCorrect = ALGEBRA.COINS_PER_CORRECT,
-	})
+	sendSession(player, session)
 end
 
 function AlgebraManager:HandleAnswer(player, choiceIndex)

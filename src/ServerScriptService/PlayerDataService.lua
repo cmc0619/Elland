@@ -15,8 +15,28 @@ local Constants = require(ReplicatedStorage.Shared.Constants)
 
 local PlayerDataService = {}
 
--- DataStore setup
-local PlayerDataStore = DataStoreService:GetDataStore("PlayerData_v1")
+-- DataStore setup. GetDataStore itself can THROW (e.g. in a place that has
+-- never been published), and an error at module load would take the whole
+-- server Init down with it - so fetch it lazily inside a pcall instead.
+local playerDataStore = nil
+local function getStore()
+	if not playerDataStore then
+		local ok, store = pcall(function()
+			return DataStoreService:GetDataStore("PlayerData_v1")
+		end)
+		if ok then
+			playerDataStore = store
+		else
+			error("DataStore unavailable: " .. tostring(store))
+		end
+	end
+	return playerDataStore
+end
+
+-- Players running on fallback (default) data because their real save could
+-- not be loaded. Their session is never written back, so a Studio hiccup
+-- can't overwrite real progress with a fresh 100-Coin profile.
+local fallbackSessions = {}
 
 -- Default player data structure.
 -- LastPlayed is set at data-creation time (not at module load).
@@ -103,7 +123,7 @@ function PlayerDataService:LoadData(player)
 	local retries = 3
 	for i = 1, retries do
 		success, data = pcall(function()
-		return PlayerDataStore:GetAsync(userId)
+		return getStore():GetAsync(userId)
 	end)
 
 		if success then
@@ -146,6 +166,10 @@ function PlayerDataService:SaveData(player)
 		return false
 	end
 
+	if fallbackSessions[userId] then
+		return false -- Default data from a failed load: never write it back
+	end
+
 	-- Update last played timestamp
 	data.LastPlayed = os.time()
 
@@ -154,7 +178,7 @@ function PlayerDataService:SaveData(player)
 
 	for i = 1, retries do
 		success = pcall(function()
-		PlayerDataStore:SetAsync(userId, data)
+		getStore():SetAsync(userId, data)
 	end)
 
 		if success then
@@ -202,6 +226,7 @@ end
 -- Remove player data from cache
 function PlayerDataService:UnloadData(player)
 	PlayerDataCache[player.UserId] = nil
+	fallbackSessions[player.UserId] = nil
 end
 
 -- Initialize service
@@ -210,22 +235,42 @@ function PlayerDataService:Init()
 	local isStudio = RunService:IsStudio()
 
 	-- Handle player joining
-	Players.PlayerAdded:Connect(function(player)
+	local function onPlayerAdded(player)
+		if PlayerDataCache[player.UserId] then
+			return
+		end
+
 		local success = self:LoadData(player)
+
+		-- Left while the load was still in flight: PlayerRemoving has
+		-- already run, so drop the snapshot now. Keeping it would make a
+		-- later rejoin to this server reuse (and save) stale data.
+		if not player.Parent then
+			self:UnloadData(player)
+			return
+		end
 
 		if not success then
 			if isStudio then
 				-- In Studio without API access, just use default data
-				warn("Studio mode: Using default data for", player.Name)
+				-- (flagged so it is never saved over a real profile)
+				warn("Studio mode: Using default data for", player.Name, "(this session will not be saved)")
 				local data = deepCopy(DEFAULT_DATA)
 				data.LastPlayed = os.time()
 				PlayerDataCache[player.UserId] = data
+				fallbackSessions[player.UserId] = true
 			else
 				-- In production, kick player if data fails to load
 				player:Kick("Failed to load player data. Please rejoin.")
 			end
 		end
-	end)
+	end
+
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	-- Anyone who connected before this script got here (common in Studio)
+	for _, player in ipairs(Players:GetPlayers()) do
+		task.spawn(onPlayerAdded, player)
+	end
 
 	-- Handle player leaving
 	Players.PlayerRemoving:Connect(function(player)
@@ -244,11 +289,24 @@ function PlayerDataService:Init()
 	end)
 
 	-- Save all data on server shutdown
+	-- Saves run in parallel: one slow save must not eat the shutdown budget
+	-- of everybody behind it.
 	game:BindToClose(function()
+		local pending = 0
 		for _, player in ipairs(Players:GetPlayers()) do
-			self:SaveData(player)
+			if PlayerDataCache[player.UserId] then
+				pending += 1
+				task.spawn(function()
+					self:SaveData(player)
+					pending -= 1
+				end)
+			end
 		end
-		task.wait(3) -- Give time for saves to complete
+
+		local deadline = os.clock() + 20
+		while pending > 0 and os.clock() < deadline do
+			task.wait(0.1)
+		end
 	end)
 
 	print("PlayerDataService initialized")

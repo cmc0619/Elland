@@ -38,7 +38,16 @@ local function buildKeepOuts()
 		table.insert(keepOuts, { center = zone.Position, radius = radius })
 	end
 
-	table.insert(keepOuts, { center = Constants.OBBY.START, radius = 100 }) -- Course runs along +X
+	-- The obby is a long thin line along +X, so cover it with a chain of
+	-- small circles (one big circle either missed the far end or cleared
+	-- half the meadow).
+	local obby = Constants.OBBY
+	for i = 0, obby.PLATFORM_COUNT + 1, 2 do
+		table.insert(keepOuts, {
+			center = obby.START + Vector3.new(i * obby.SPACING, 0, 0),
+			radius = 24,
+		})
+	end
 	table.insert(keepOuts, { center = Constants.SOCCER.CENTER, radius = 45 })
 	table.insert(keepOuts, { center = Constants.STAGE.CENTER, radius = 35 })
 	table.insert(keepOuts, { center = Constants.NUTCRACKER.CENTER, radius = 30 })

@@ -309,9 +309,10 @@ function BakeryManager:HandleBakeStart(player, itemId)
 		return fail("Already in your recipe book")
 	end
 
-	if pendingBakes[player.UserId] then
-		return fail("Already baking something")
-	end
+	-- A new start simply REPLACES any unfinished bake. Nothing is charged
+	-- until completion, so there is nothing to protect here - and refusing
+	-- with "Already baking something" locked players out of the bakery for
+	-- the rest of the session whenever they closed the menu mid-bake.
 
 	if not self.CurrencyManager then
 		return fail("Bakery unavailable")
@@ -343,14 +344,16 @@ function BakeryManager:HandleBakeComplete(player, itemId, perfectClicks)
 			itemId = itemId,
 			error = message,
 		})
-		pendingBakes[player.UserId] = nil
 		return false
 	end
 
+	-- A completion for some OTHER recipe (or none) leaves the real pending
+	-- bake alone - it must not cancel the one that is actually running.
 	local pending = pendingBakes[player.UserId]
 	if not pending or pending.itemId ~= itemId then
 		return fail("No bake in progress")
 	end
+	pendingBakes[player.UserId] = nil -- This bake ends here, pass or fail
 
 	-- Timing sanity: the minigame cannot honestly finish faster than this
 	local elapsed = os.clock() - pending.startTime

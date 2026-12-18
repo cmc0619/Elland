@@ -14,6 +14,7 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 local Constants = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Constants"))
+local UIFit = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UIFit"))
 
 local FashionUI = {}
 FashionUI.IsOpen = false
@@ -52,6 +53,8 @@ function FashionUI:CreateUI()
 	container.BackgroundColor3 = Color3.fromRGB(255, 240, 248)
 	container.BorderSizePixel = 0
 	container.Parent = screenGui
+	-- Shrink the whole panel to fit small (phone) screens
+	UIFit.Apply(container, 520, 460)
 
 	local containerCorner = Instance.new("UICorner")
 	containerCorner.CornerRadius = UDim.new(0, 16)

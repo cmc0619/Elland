@@ -30,6 +30,7 @@ local lastKicker = nil -- Player who last touched the ball
 local kickDebounce = {} -- [UserId] = os.clock()
 local goalPayoutTime = {} -- [UserId] = os.time()
 local goalScores = { West = 0, East = 0 }
+local goalPending = false -- True between a goal and the ball reset (blocks double counting)
 
 local function updateScoreboard(scorerName)
 	if scoreboardLabel then
@@ -48,6 +49,7 @@ local function resetBall()
 	ball.AssemblyAngularVelocity = Vector3.zero
 	ball.Position = Vector3.new(SOCCER.CENTER.X, GROUND_LEVEL + SOCCER.BALL_SIZE, SOCCER.CENTER.Z)
 	lastKicker = nil
+	goalPending = false
 end
 
 local function createPart(parent, name, size, cframe, color, material, transparency, canCollide)
@@ -144,9 +146,12 @@ local function buildGoal(parent, side)
 	confetti.Parent = detector
 
 	detector.Touched:Connect(function(hit)
-		if hit ~= ball then
+		-- The ball keeps rattling around inside the goal for the second
+		-- before it resets; only the first touch is a goal.
+		if hit ~= ball or goalPending then
 			return
 		end
+		goalPending = true
 
 		local sideName = (side < 0) and "West" or "East"
 		goalScores[sideName] = goalScores[sideName] + 1
@@ -222,17 +227,30 @@ function SoccerManager:BuildPitch()
 	buildGoal(pitch, -1) -- West
 	buildGoal(pitch, 1) -- East
 
-	-- Scoreboard beside the pitch
+	-- Scoreboard beside the pitch, standing on two posts
+	local boardZ = center.Z - field.Z / 2 - 4
 	local board = createPart(
 		pitch,
 		"Scoreboard",
 		Vector3.new(18, 8, 1),
-		CFrame.new(center.X, GROUND_LEVEL + 8, center.Z - field.Z / 2 - 4),
+		CFrame.new(center.X, GROUND_LEVEL + 8, boardZ),
 		BrickColor.new("Dark stone grey")
 	)
+	for _, xSign in ipairs({ -1, 1 }) do
+		createPart(
+			pitch,
+			"ScoreboardPost",
+			Vector3.new(0.8, 4, 0.8),
+			CFrame.new(center.X + xSign * 7, GROUND_LEVEL + 2, boardZ),
+			BrickColor.new("Dark stone grey"),
+			Enum.Material.Metal
+		)
+	end
 
+	-- The board stands on the -Z side of the pitch, so the face players on
+	-- the field actually look at is its +Z (Back) face.
 	local gui = Instance.new("SurfaceGui")
-	gui.Face = Enum.NormalId.Front
+	gui.Face = Enum.NormalId.Back
 	gui.Parent = board
 
 	local title = Instance.new("TextLabel")
@@ -274,6 +292,13 @@ function SoccerManager:BuildPitch()
 	ball.Material = Enum.Material.SmoothPlastic
 	ball.Position = Vector3.new(center.X, GROUND_LEVEL + SOCCER.BALL_SIZE, center.Z)
 	ball.Parent = pitch
+
+	-- Keep the ball server-simulated. Left on automatic ownership, the
+	-- nearest player's client owns its physics and the server-side kick
+	-- velocity below gets overwritten or lags behind.
+	pcall(function()
+		ball:SetNetworkOwner(nil)
+	end)
 
 	-- Kicking: punt in the direction the character faces (server-side)
 	ball.Touched:Connect(function(hit)

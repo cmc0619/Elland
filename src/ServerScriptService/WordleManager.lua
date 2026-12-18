@@ -12,10 +12,16 @@
 	deterministic pick from the vendored Constants.WORDLE.WORDS list using
 	Random.new(dateSeed), so the game works fully offline.
 
-	Guess validation: guesses are validated against the vendored word list
-	only (VALID_WORDS below). The API does not provide a cheap dictionary
-	lookup endpoint, so vendored-list validation is the simple, robust
-	option - it always works and never depends on the network.
+	Guess validation: ANY five letters A-Z are accepted. The daily word
+	usually comes from the API, and there is no dictionary to check guesses
+	against - the old rule ("must be one of the 71 vendored words") meant
+	that whenever the API answered, the word of the day could not even be
+	typed in, so the puzzle was unwinnable.
+
+	Each player's word for the day is stored with their progress
+	(Wordle.TodayWord). Every server fetches its own random word, so without
+	this a player who rejoined on a different server would have earlier
+	guesses scored against one word and later guesses against another.
 ]]
 
 local HttpService = game:GetService("HttpService")
@@ -47,14 +53,11 @@ local WORD_API_URL = "https://random-words-api.kushcreates.com/api?category=word
 local API_RETRIES = 3
 local API_TIMEOUT = 5 -- seconds per attempt
 
--- Set of accepted guesses, built from the vendored list
-local VALID_WORDS = {}
-for _, word in ipairs(Constants.WORDLE.WORDS) do
-	VALID_WORDS[word:upper()] = true
-end
-
 -- Daily word cache, keyed by date string so all players share one word
 local dailyWordCache = {}
+-- True while a fetch is running, so two callers never fetch two different
+-- "words of the day" at the same time
+local fetchInFlight = false
 
 -- Get today's date string
 local function getTodayDate()
@@ -116,33 +119,37 @@ end
 local function selectDailyWord()
 	local today = getTodayDate()
 
+	-- Somebody else is already fetching: wait for their answer
+	while fetchInFlight and not dailyWordCache[today] do
+		task.wait(0.1)
+	end
+
 	if dailyWordCache[today] then
 		return dailyWordCache[today]
 	end
 
+	fetchInFlight = true
 	local word = fetchWordFromAPI() or fallbackWord(today)
+	table.clear(dailyWordCache) -- Yesterday's word is no longer needed
 	dailyWordCache[today] = word
+	fetchInFlight = false
 	return word
 end
 
--- Check if a guess is valid (right length, letters only, in word list)
+-- Check if a guess is valid: exactly WORD_LENGTH letters, A-Z only
 local function isValidWord(word)
-	word = word:upper()
+	return #word == Constants.WORDLE.WORD_LENGTH and string.match(word, "^[A-Za-z]+$") ~= nil
+end
 
-	-- Check it's the right length
-	if #word ~= Constants.WORDLE.WORD_LENGTH then
-		return false
+-- Day arithmetic for streaks: "YYYY-MM-DD" -> day number (or nil)
+local function dayNumber(dateString)
+	local year, month, day = string.match(dateString or "", "^(%d+)-(%d+)-(%d+)$")
+	if not year then
+		return nil
 	end
-
-	-- Check all characters are letters A-Z
-	for i = 1, #word do
-		local char = word:sub(i, i)
-		if char < "A" or char > "Z" then
-			return false
-		end
-	end
-
-	return VALID_WORDS[word] == true
+	return math.floor(os.time({
+		year = tonumber(year), month = tonumber(month), day = tonumber(day), hour = 12,
+	}) / 86400)
 end
 
 -- Check guess against target word
@@ -227,6 +234,31 @@ function WordleManager:GetPlayerProgress(player)
 	return data.Wordle
 end
 
+-- Roll the player's progress over to a new day (and pin their word for the
+-- day). Returns true if anything changed.
+function WordleManager:StartDayIfNeeded(progress, serverWord)
+	local today = getTodayDate()
+	local changed = false
+
+	if progress.LastPlayedDate ~= today then
+		progress.LastPlayedDate = today
+		progress.TodayAttempts = 0
+		progress.TodayGuesses = {}
+		progress.TodayComplete = false
+		progress.TodayWon = false
+		progress.TodayWord = serverWord
+		changed = true
+	end
+
+	-- Saves from before TodayWord existed (or a damaged value)
+	if type(progress.TodayWord) ~= "string" or #progress.TodayWord ~= Constants.WORDLE.WORD_LENGTH then
+		progress.TodayWord = serverWord
+		changed = true
+	end
+
+	return changed
+end
+
 -- Handle player guess
 function WordleManager:HandleGuess(player, guess)
 	if type(guess) ~= "string" or #guess ~= Constants.WORDLE.WORD_LENGTH then
@@ -241,25 +273,26 @@ function WordleManager:HandleGuess(player, guess)
 	if not isValidWord(guess) then
 		WordleResult:FireClient(player, {
 			success = false,
-			error = "Not in word list"
+			error = "Letters A-Z only"
 		})
 		return
 	end
 
+	-- Resolve today's word FIRST: this can yield on the very first call of
+	-- the day, and everything below must run without yielding so two fast
+	-- guesses can't both slip past the attempt checks.
+	local serverWord = selectDailyWord()
+
 	local progress = self:GetPlayerProgress(player)
 	if not progress then
+		WordleResult:FireClient(player, {
+			success = false,
+			error = "Still loading your save - try again in a moment"
+		})
 		return
 	end
-	local today = getTodayDate()
 
-	-- Check if starting new day
-	if progress.LastPlayedDate ~= today then
-		progress.LastPlayedDate = today
-		progress.TodayAttempts = 0
-		progress.TodayGuesses = {}
-		progress.TodayComplete = false
-		progress.TodayWon = false
-	end
+	self:StartDayIfNeeded(progress, serverWord)
 
 	-- Check if already complete
 	if progress.TodayComplete then
@@ -279,8 +312,8 @@ function WordleManager:HandleGuess(player, guess)
 		return
 	end
 
-	-- Check the guess
-	local dailyWord = selectDailyWord()
+	-- Check the guess against THIS PLAYER's word for the day
+	local dailyWord = progress.TodayWord
 	local result = checkGuess(guess, dailyWord)
 
 	progress.TodayAttempts = progress.TodayAttempts + 1
@@ -303,7 +336,17 @@ function WordleManager:HandleGuess(player, guess)
 		progress.TodayWon = true
 		progress.TotalGamesPlayed = progress.TotalGamesPlayed + 1
 		progress.TotalWins = progress.TotalWins + 1
+
+		-- A streak only continues if the previous win was yesterday.
+		-- (Saves from before LastWinDate existed keep their streak going.)
+		local today = getTodayDate()
+		local lastWinDay = dayNumber(progress.LastWinDate)
+		local todayDay = dayNumber(today)
+		if lastWinDay and todayDay and todayDay - lastWinDay > 1 then
+			progress.CurrentStreak = 0
+		end
 		progress.CurrentStreak = progress.CurrentStreak + 1
+		progress.LastWinDate = today
 		progress.MaxStreak = math.max(progress.MaxStreak, progress.CurrentStreak)
 
 		-- Award currency
@@ -353,19 +396,14 @@ end
 
 -- Send current game state to player
 function WordleManager:SendGameState(player)
+	local serverWord = selectDailyWord() -- May yield; resolve before touching progress
+
 	local progress = self:GetPlayerProgress(player)
 	if not progress then
 		return
 	end
-	local today = getTodayDate()
 
-	-- Reset if new day
-	if progress.LastPlayedDate ~= today then
-		progress.LastPlayedDate = today
-		progress.TodayAttempts = 0
-		progress.TodayGuesses = {}
-		progress.TodayComplete = false
-		progress.TodayWon = false
+	if self:StartDayIfNeeded(progress, serverWord) then
 		self.PlayerDataService:UpdateData(player, "Wordle", progress)
 	end
 
@@ -375,6 +413,8 @@ function WordleManager:SendGameState(player)
 		guesses = progress.TodayGuesses,
 		complete = progress.TodayComplete,
 		won = progress.TodayWon,
+		-- Only revealed once the day is over (lets the UI say what it was)
+		answer = (progress.TodayComplete and not progress.TodayWon) and progress.TodayWord or nil,
 		stats = {
 			totalGames = progress.TotalGamesPlayed,
 			totalWins = progress.TotalWins,
@@ -402,7 +442,7 @@ function WordleManager:Init(playerDataService, currencyManager)
 		self:SendGameState(player)
 	end)
 
-	print("WordleManager initialized (Random Words API + vendored fallback,", #Constants.WORDLE.WORDS, "words)")
+	print("WordleManager initialized (Random Words API + vendored fallback of", #Constants.WORDLE.WORDS, "words)")
 end
 
 return WordleManager

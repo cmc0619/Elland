@@ -82,6 +82,9 @@
         },
         "EquationParser": {
           "$path": "src/ReplicatedStorage/Shared/EquationParser.lua"
+        },
+        "UIFit": {
+          "$path": "src/ReplicatedStorage/Shared/UIFit.lua"
         }
       }
     },

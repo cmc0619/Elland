@@ -6,6 +6,9 @@
 
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Constants = require(ReplicatedStorage.Shared.Constants)
 
 local InteractionManager = {}
 InteractionManager.PlayerDataService = nil
@@ -15,10 +18,11 @@ InteractionManager.CurrencyManager = nil
 local function createInteractionPart(name, position, color, lightColor, actionText, objectText)
 	local interactionPart = Instance.new("Part")
 	interactionPart.Name = name
-	interactionPart.Size = Vector3.new(8, 8, 8)
+	interactionPart.Size = Vector3.new(4, 4, 4)
 	interactionPart.Position = position
 	interactionPart.Anchored = true
 	interactionPart.CanCollide = false
+	interactionPart.CanTouch = false
 	interactionPart.Transparency = 0.5
 	interactionPart.BrickColor = color
 	interactionPart.Material = Enum.Material.Neon
@@ -40,12 +44,13 @@ local function createInteractionPart(name, position, color, lightColor, actionTe
 	return interactionPart, prompt
 end
 
--- Helper: position of a Model (pivot) or a plain Part
-local function getWorldPosition(instance)
-	if instance:IsA("Model") then
-		return instance:GetPivot().Position
-	end
-	return instance.Position
+-- Helper: where a building's glowing prompt cube goes - at head height
+-- just to the right of the front door (the doorway is 8 studs wide and the
+-- front wall sits 15 studs in front of the zone position for both the
+-- Library and the Boutique). The old cubes hung 12 studs up in the air.
+local function getDoorPromptPosition(zoneName)
+	local zonePos = Constants.ZONES[zoneName].Position
+	return Vector3.new(zonePos.X + 7, Constants.WORLD.GROUND_LEVEL + 4, zonePos.Z - 18)
 end
 
 -- Create Wordle prompt at library
@@ -58,7 +63,7 @@ function InteractionManager:CreateWordlePrompt()
 
 	local _, prompt = createInteractionPart(
 		"WordleInteraction",
-		getWorldPosition(library) + Vector3.new(0, 4, -20),
+		getDoorPromptPosition("WordleLibrary"),
 		BrickColor.new("Bright purple"),
 		Color3.fromRGB(200, 150, 255),
 		"Play Wordle",
@@ -88,7 +93,7 @@ function InteractionManager:CreateFashionPrompt()
 
 	local _, prompt = createInteractionPart(
 		"FashionInteraction",
-		getWorldPosition(boutique) + Vector3.new(0, 4, -20),
+		getDoorPromptPosition("FashionBoutique"),
 		BrickColor.new("Hot pink"),
 		Color3.fromRGB(255, 150, 200),
 		"Open Shop",
@@ -117,7 +122,8 @@ function InteractionManager:CreateFashionPrompt()
 	print("Fashion interaction created")
 end
 
--- Make swing interactive
+-- Make the swing interactive: a prompt that actually seats the player, and
+-- a drive loop that swings the seat while somebody is on it.
 function InteractionManager:MakeSwingInteractive()
 	local tree = Workspace:FindFirstChild("WishingTree", true)
 	if not tree then
@@ -126,18 +132,78 @@ function InteractionManager:MakeSwingInteractive()
 	end
 
 	local seat = tree:FindFirstChild("SwingSeat", true)
-	if not seat then
+	if not seat or not seat:IsA("Seat") then
 		warn("Swing seat not found")
 		return
 	end
 
-	-- The Seat object already lets players sit; add a prompt for clarity
+	local hinge = seat:FindFirstChild("SwingHinge")
+
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = "Sit on Swing"
 	prompt.ObjectText = "Ella's Swing"
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
 	prompt.Parent = seat
+
+	prompt.Triggered:Connect(function(player)
+		if seat.Occupant then
+			return
+		end
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if humanoid and humanoid.Health > 0 then
+			seat:Sit(humanoid)
+		end
+	end)
+
+	if not hinge or not hinge:IsA("HingeConstraint") then
+		warn("Swing hinge not found - the swing will not move")
+		return
+	end
+
+	--[[
+		Drive loop. The hinge is a servo: we just move its TargetAngle along a
+		sine wave and physics does the rest, so the motion stays smooth no
+		matter who owns the seat's network simulation. The swing eases in
+		over RAMP_TIME so nobody gets flung the moment they sit down, and
+		eases back to rest when they hop off (jump to get off, as usual).
+	]]
+	local swing = Constants.SWING
+	local driveConnection = nil
+	local rideStart = 0
+
+	local function stopDriving()
+		if driveConnection then
+			driveConnection:Disconnect()
+			driveConnection = nil
+		end
+		hinge.TargetAngle = 0
+	end
+
+	local function onOccupantChanged()
+		prompt.Enabled = seat.Occupant == nil
+
+		if not seat.Occupant then
+			stopDriving()
+			return
+		end
+
+		if driveConnection then
+			return
+		end
+
+		rideStart = os.clock()
+		driveConnection = RunService.Heartbeat:Connect(function()
+			local elapsed = os.clock() - rideStart
+			local ramp = math.min(elapsed / swing.RAMP_TIME, 1)
+			hinge.TargetAngle = swing.MAX_ANGLE * ramp * math.sin(elapsed * 2 * math.pi / swing.PERIOD)
+		end)
+	end
+
+	seat:GetPropertyChangedSignal("Occupant"):Connect(onOccupantChanged)
+	onOccupantChanged()
 
 	print("Swing made interactive")
 end

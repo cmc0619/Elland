@@ -14,6 +14,8 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local UIFit = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UIFit"))
+
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
@@ -54,6 +56,8 @@ function AlgebraUI:CreateUI()
 	frame.BackgroundColor3 = Color3.fromRGB(47, 49, 54)
 	frame.BorderSizePixel = 0
 	frame.Parent = gui
+	-- Shrink the whole panel to fit small (phone) screens
+	UIFit.Apply(frame, 460, 380)
 
 	local frameCorner = Instance.new("UICorner")
 	frameCorner.CornerRadius = UDim.new(0, 14)
@@ -228,10 +232,12 @@ function AlgebraUI:OnSession(data)
 		return
 	end
 
+	-- A reopened panel resumes the worksheet where the server says it is
+	advanceToken = advanceToken + 1
 	questions = data.questions
 	totalQuestions = data.total or #questions
-	currentQuestion = 1
-	streakLabel.Text = "Streak: 0"
+	currentQuestion = math.clamp(tonumber(data.current) or 1, 1, math.max(#questions, 1))
+	streakLabel.Text = "Streak: " .. (tonumber(data.streak) or 0)
 	self:ShowQuestion()
 end
 

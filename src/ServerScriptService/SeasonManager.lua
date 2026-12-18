@@ -72,21 +72,28 @@ function SeasonManager:GetCurrentSeason()
 	return nil, nil
 end
 
--- Gentle snowfall covering the whole map from high above
+-- Gentle snowfall covering the whole map from high above.
+-- The emitter sheet floats above the top of Ella's Lookout (hilltop is 62
+-- studs above the ground) so it snows up there too, and flakes live long
+-- enough to reach the ground everywhere else.
 local function buildMapSnow(parent, season)
 	local emitterPart = Instance.new("Part")
 	emitterPart.Name = "MapSnowEmitter"
 	emitterPart.Size = Vector3.new(MAP_HALF * 2, 1, MAP_HALF * 2)
-	emitterPart.CFrame = CFrame.new(0, GROUND_LEVEL + 55, 0)
+	emitterPart.CFrame = CFrame.new(0, GROUND_LEVEL + 80, 0)
 	emitterPart.Anchored = true
 	emitterPart.CanCollide = false
+	emitterPart.CanTouch = false
+	emitterPart.CanQuery = false
 	emitterPart.Transparency = 1
 	emitterPart.Parent = parent
 
 	local snow = Instance.new("ParticleEmitter")
-	snow.Rate = season.MapSnowRate or 10
-	snow.Lifetime = NumberRange.new(8, 12)
-	snow.Speed = NumberRange.new(2.5, 4)
+	-- Default EmissionDirection is Top (snow rising into the sky) - make it fall
+	snow.EmissionDirection = Enum.NormalId.Bottom
+	snow.Rate = season.MapSnowRate or 300
+	snow.Lifetime = NumberRange.new(13, 16)
+	snow.Speed = NumberRange.new(5.5, 7)
 	snow.SpreadAngle = Vector2.new(15, 15)
 	snow.Size = NumberSequence.new(0.4)
 	snow.Transparency = NumberSequence.new(0.2)

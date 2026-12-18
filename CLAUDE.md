@@ -64,10 +64,17 @@ In Rojo, when a directory contains an `init.lua` file, Rojo automatically infers
   3. `BuildingSandbox`, `ObbyManager`, `SoccerManager`, `StageManager`, `TalentShowManager`, `NutcrackerBuilder`, `FamilyBuilder`, `PetManager`, `BakeryManager`, `HuntManager`, `AlgebraManager` - the attractions
   4. `SeasonManager` - seasonal overlay LAST among builders (it decorates what the others built: lampposts, canopies, plaza snow)
 - `WorldUtils` provides `DistanceToRiver` (recomputes the meander from `Constants.WORLD`), `DistanceToSegment2D`, and `DistanceToNearestPath` - reuse these for any new scatter/placement logic
+- Only the **Hub** SpawnLocation is `Enabled` (`WorldBuilder:CreateSpawn`). The other five pads are disabled teleport targets that `ZoneManager` looks up by name - with six enabled neutral spawns Roblox picked a random one on every join/respawn
+- Facing cheat-sheet (every one of these was wrong at least once): a `Seat` faces its own **-Z**; a `WedgePart`'s tall face is **+Z** and it slopes down toward -Z; a `ParticleEmitter` shoots out of the part's **Top** face unless `EmissionDirection` says otherwise (snow needs `Bottom`); a SurfaceGui on `Front` is on the **-Z** face. Work out which way a part needs to point before placing benches, roofs, signs, or emitters
 - Terrain:FillCylinder's axis runs along the CFrame's **Z axis** - rotate 90 degrees to make horizontal layers. For cylinder PARTS, the axis runs along the part's **X axis** - rotate about Z (`CFrame.Angles(0, 0, math.rad(90))`) to stand them up (fountain basin, candy canes, nutcracker hat, cupcake wrappers)
 
+### The Swing (WorldBuilder + InteractionManager, `Constants.SWING`)
+- The swing is a RIGID pendulum: seat + two welded, massless, non-colliding rope parts hanging from the branch on ONE `HingeConstraint` (axis along the branch, both attachments at the pivot with identical world orientation). Do not go back to `RopeConstraint`s: ropes only limit distance, so the seated player's weight tipped the seat over, and nothing ever made it swing
+- The hinge is a Servo. `InteractionManager:MakeSwingInteractive` connects the "Sit on Swing" prompt to `seat:Sit(humanoid)` and, while `seat.Occupant` is set, moves `hinge.TargetAngle` along a sine wave on Heartbeat (eases in over `RAMP_TIME`, returns to 0 when the seat empties)
+- The seat hangs `SEAT_CLEARANCE` studs above the hilltop (it used to be 9 studs up - unreachable). The arc runs along world Z, perpendicular to the branch, so it cannot hit the trunk
+
 ### Positions and Constants
-- All attraction positions/sizes/rewards/cooldowns live in `Constants` (`LIGHTING`, `NATURE`, `PATHS`, `HUB`, `BUILDING_SANDBOX`, `OBBY`, `SOCCER`, `STAGE`, `TALENT_SHOW`, `NUTCRACKER`, `SEASONS`, `ALGEBRA`, `FAMILY`, `PETS`, `BAKERY`, `HUNT`) - never hardcode coordinates in builders. New sections should be purely additive tables like these
+- All attraction positions/sizes/rewards/cooldowns live in `Constants` (`SWING`, `LIGHTING`, `NATURE`, `PATHS`, `HUB`, `BUILDING_SANDBOX`, `OBBY`, `SOCCER`, `STAGE`, `TALENT_SHOW`, `NUTCRACKER`, `SEASONS`, `ALGEBRA`, `FAMILY`, `PETS`, `BAKERY`, `HUNT`) - never hardcode coordinates in builders. New sections should be purely additive tables like these
 - New attractions were placed far from the river diagonal (RIVER_START (-300,-100) to RIVER_END (300,100) passes through the Hub with a ±30-stud meander). Always check `WorldUtils:DistanceToRiver` before placing anything new near the map center
 - When adding a structure anywhere the NatureBuilder scatter might reach, add a keep-out circle in `NatureBuilder`'s `buildKeepOuts()` (see the PETS/BAKERY/ALGEBRA entries)
 
@@ -84,17 +91,20 @@ In Rojo, when a directory contains an `init.lua` file, Rojo automatically infers
 
 ### Wave 2: Seasons (SeasonManager / Constants.SEASONS)
 - Data-driven: `SEASONS.ORDER` = priority list, `SEASONS.LIST[id]` = date window + decoration fields. Date windows are INCLUSIVE and wrap the new year when StartMonth > EndMonth (see `isInWindow`)
+- Snow emitters need `EmissionDirection = Bottom` (the default Top made it "snow" upward), and the map-wide sheet floats above the top of Ella's Lookout so it snows on the hill too
 - Runs at server start only (os.date), after Polish/Nature/Nutcracker so it can find lampposts (`Polish` folder: `LamppostPole`/`LamppostHead`), tree canopies (`Nature` folder: parts named `Canopy`), and the plaza snow (`NutcrackerPlaza.SnowEmitter`)
 - WINTER boosts the plaza's EXISTING emitter rate - never adds a duplicate. Adding Halloween/Spring = LIST entry + ORDER entry (+ one new apply-step only if a new decoration TYPE is needed)
 
 ### Wave 2: Algebra Academy (AlgebraManager / AlgebraUI / GraphUI / EquationParser)
 - Linear Lab is LINEAR-ONLY **by construction**: the 4 generators build problems from slope-intercept pieces; there is no quadratic generator to accidentally pick. Keep it that way - the easel may graph quadratics, the practice problems may never include them
 - Session flow mirrors the bakery's two-step pattern: `AlgebraStartRequest` → `AlgebraSession` (payload = prompts + options ONLY; correctIndex stays server-side) → `AlgebraAnswer(choiceIndex)` → `AlgebraAnswerResult`. Never send the correct index to the client before it answers
+- A start request while a worksheet is active RESENDS it with `current`/`streak` so a reopened panel resumes. Never answer that case with an error: the client has already dropped its questions when the panel closed, so an error locks the Lab until the session times out
 - `GraphBonusRequest(equationText)` pays +2 Coins only after the SERVER re-parses the string with the shared `EquationParser` module - never trust the client's "it was valid"
 - `Shared/EquationParser.lua` is required by BOTH server and client (`ReplicatedStorage.Shared.EquationParser`). Trick: `gsub("%-", "+-")` then split on `+` gives signed terms; each term is `coeff .. varPart` where varPart ∈ {"x^2", "x", ""}. Empty-term cases ("y=x+", "++") are explicitly rejected
 - GraphUI renders into the easel board's SurfaceGui (`Workspace.AlgebraAcademy.GraphBoard.GraphPaperGui.GraphArea`) LOCALLY - workspace edits from a client don't replicate, which gives every player their own view for free. Lines = one clipped rotated Frame; parabolas = 40 sampled segments; math.atan2 for segment rotation (screen Y points down)
 
 ### Pet Corner (PetManager / PetUI / PetFollow)
+- `PetManager:Init` creates `Workspace/Pets` up front - `PetFollow` waits for that folder when a player joins, so creating it lazily on the first adoption left pets frozen
 - Catalog: `Constants.PETS.LIST` (Id/Name/Cost/Description/BodyColor/AccentColor); server builds its price catalog from it - client sends only the petId
 - Remotes (created at module load): `OpenPetUI`, `PetPurchaseRequest`/`PetPurchaseResult`, `PetEquipRequest`/`PetEquipResult`. `PetEquipRequest` with NO petId = dismiss
 - Data: `Pets` (array of IDs) + `ActivePet` in DEFAULT_DATA; `mergeData` migrates old saves
@@ -102,6 +112,7 @@ In Rojo, when a directory contains an `init.lua` file, Rojo automatically infers
 
 ### Ella's Bake Shop (BakeryManager / BakeShopUI)
 - Recipes: `Constants.BAKERY.ITEMS`; baking is an activity, not a plain purchase
+- A new `BakeStartRequest` REPLACES any unfinished bake (nothing is charged until completion). Do not reject it as "already baking": an abandoned bake would lock the bakery for the session. The client sends one start at a time (`StartRequestedAt`), and a completion for a different recipe must not clear the real pending bake
 - Two-step flow: `BakeStartRequest` (validate recipe/ownership/funds, stamp `os.clock()`) -> client minigame (progress bar + one timed button per `BAKERY.STEPS` entry) -> `BakeCompleteRequest(itemId, perfectClicks)`. Server rejects completions faster than `BAKERY.MIN_COMPLETION_TIME`, charges on completion only, saves to `BakeryItems`
 - Perfect bonus (+5 Coins when every step clicked in time) has a 2-minute per-player cooldown - do not make it farmable
 
@@ -109,10 +120,23 @@ In Rojo, when a directory contains an `init.lua` file, Rojo automatically infers
 - `Constants.HUNT.NOTES` = 10 positions, none underwater (checked against the river meander)
 - Touch collection is once per player, persisted (`HuntNotes` array of indexes, `HuntCompleted` flag); the server ignores repeat touches, so notes never respawn for that player
 - Per-player visibility: server fires `HuntNoteUpdate(collectedIndexes, completed, total)` on join (after data load) and after each pickup; `HuntClient` hides those notes LOCALLY (Transparency/emitters/lights) and shows a HUD counter. Hiding is local-only so other players still see their own uncollected notes
+- Notes are STATIC on the server; `HuntClient` does the spin/bob locally from `Constants.HUNT.NOTES` (a server Heartbeat pivoting every note was constant replication traffic for a cosmetic effect). Note 5 sits at the far edge of the obby winner pad - move it if the obby layout changes
+
+### Wordle (WordleManager / WordleUI)
+- Guesses: any five letters A-Z. Do NOT validate against `Constants.WORDLE.WORDS` - the daily word normally comes from the API and is not in that list, so list-only validation makes the puzzle unwinnable
+- `progress.TodayWord` pins each player's word for the day (every server fetches its own random word); `selectDailyWord()` can yield, so call it BEFORE reading/modifying progress
+- WordleUI locks input (`Busy`) from submit until the reveal finishes, restores a finished board instead of auto-closing, and uses `SessionToken` so animations/timers from a closed session never touch a reopened board. While open it sinks the letter keys with ContextActionService so typing doesn't walk the character
 
 ### Leaderstats
 - `ObbyManager` creates `leaderstats["Obby Stage"]`; `SoccerManager` adds `leaderstats["Goals"]`. Both create the `leaderstats` folder if missing and guard with `FindFirstChild`, so init order between them doesn't matter
-- `ZoneManager` only teleports to the Hub on the FIRST `CharacterAdded` per player - later respawns belong to the Obby checkpoint system (it teleports the character to its highest checkpoint pad after death)
+- `ZoneManager` only teleports to the Hub on the FIRST `CharacterAdded` per player - later respawns belong to the Obby checkpoint system (it teleports the character to its highest checkpoint pad after a death ON the course; deaths elsewhere respawn at the Hub)
+- `ZoneManager:TeleportToZone` stands a seated character up first (destroys the SeatWeld) - otherwise teleporting off the swing drags the swing along
+
+### Obby (ObbyManager / `Constants.OBBY`)
+- A default jump covers about 8 studs at the course's 1.5-stud rise. Keep `SPACING - PLATFORM_SIZE.X` and `2 * LATERAL_ZIGZAG - PLATFORM_SIZE.Z` well under that (currently a 4-stud gap with a 2-stud sidestep). The original 14/6 layout needed a 10-stud diagonal leap and could not be finished
+- Moving platforms set `AssemblyLinearVelocity` to the derivative of their motion every frame; without it an anchored part slides out from under its riders
+- Falling does no damage, so checkpoints work through the ground-level `ReturnPad<N>` pads (`OBBY.RETURN_STAGES`): they lift a player back to a checkpoint already reached on the current run. `playerStages` is the CURRENT run and resets on a win; the leaderstat keeps the session best
+- Checkpoint and winner pads only count a touch from ON TOP (`isAbovePad`) - the return pads sit directly under the checkpoints, so a head-bump from below must not claim the stage. A finish only counts for a run that came through the last checkpoint
 
 ### Notifications
 - Server modules fire the shared `NotifyPlayer` RemoteEvent (created by `NutcrackerBuilder` if missing - newer modules use the same `FindFirstChild`-or-create pattern); `ClientController:ShowNotification(text)` renders a toast. Reuse this for any new one-liner world events (TalentShowManager and AlgebraManager already do)
@@ -139,7 +163,9 @@ In Rojo, when a directory contains an `init.lua` file, Rojo automatically infers
 ### Client-Server Communication
 - RemoteEvents are created in server-side managers (at module load where clients `WaitForChild` them, e.g. `BuildPlaceRequest`, `NotifyPlayer`, `PetPurchaseRequest`, `HuntNoteUpdate`, `TalentShowEvent`, `AlgebraSession`, `GraphBonusRequest`)
 - Client fires, server validates (placement, purchases, adoptions, bakes, votes, answers, graph bonuses); server fires, client renders (currency, notifications, UI opens, note hiding, voting panels)
-- New UI modules follow the FashionUI pattern: ModuleScript in StarterPlayerScripts with `CreateUI/Open/Close/Init`, required and initialized by `ClientController` inside a pcall; the module waits on its own remotes in `Init`. Standalone client behaviors (PetFollow, HuntClient) are `.client.lua` LocalScripts that don't need ClientController wiring
+- New UI modules follow the FashionUI pattern: ModuleScript in StarterPlayerScripts with `CreateUI/Open/Close/Init`, required and initialized by `ClientController` inside a pcall; the module waits on its own remotes in `Init`. Call `UIFit.Apply(container, width, height)` (`ReplicatedStorage.Shared.UIFit`) on every fixed-pixel panel so it shrinks to fit phone screens - Ella plays on a phone
+- HUD layout (keep it out of the corners Roblox uses): zone label top-left, then one row with Map button / note counter / Coins. Top-right belongs to the Roblox player list on a computer and bottom-right to the jump button on a phone. Toasts stack in `MainHUD.Toasts` (UIListLayout, wrapped text) below those rows; the Build Tool's Mode button sits bottom-center above the tool bar
+- `default.project.json` lists every file explicitly - a new module needs its own entry there or Rojo will not sync it Standalone client behaviors (PetFollow, HuntClient) are `.client.lua` LocalScripts that don't need ClientController wiring
 
 ## Git Configuration
 
@@ -156,13 +182,14 @@ Commits go directly to `main`. **CRITICAL:** Always push commits to remote immed
 - [ ] Bake Shop: minigame completes, timing sanity holds, recipe saved, bonus cooldown
 - [ ] Hunt: note pays + toasts, counter updates, hidden after rejoin, completion confetti
 - [ ] Build Tool: place/delete in-plot only, grid snap, cap, Clear My Plot
-- [ ] Obby: checkpoints, checkpoint respawn after death, winner cooldown
+- [ ] Obby: every jump makeable, moving platforms carry you, "Back to Stage" pads, winner cooldown
 - [ ] Soccer: kick direction, goal scoring, ball reset watchdog
 - [ ] Stage: Perform! cooldown + billboard; Nutcracker tree toast
 - [ ] Talent Show: host → all-player toast, voting panel for others in last 30s, rate limit, payout + confetti + results, 10-min cooldown, host-leave ends show
 - [ ] Algebra: 5 linear-only questions, server-side scoring, +2/correct (cap 10), 5-min cooldown, stats persist; easel graphs `y=2x+1` / `y=x^2-4` / `x=-2`, friendly error on garbage, +2 first-graph bonus
 - [ ] Winter window (or temp test window): map snow, fairy lights, canopy tint, boosted plaza snow
-- [ ] Swing still swings; no trees/grass in the river
+- [ ] Swing: prompt seats you, eases into a swing, jump off and it settles; no trees/grass in the river
+- [ ] On a phone (or Studio's device emulator): every menu fits on screen, block delete works via the Mode button
 
 ## Terrain and Positioning Lessons Learned
 
@@ -190,7 +217,10 @@ Verify `CurrencyChanged` RemoteEvent exists and the client listener is connected
 ZoneManager must stay "Hub on first spawn only" - if it teleports on every CharacterAdded it will fight the Obby checkpoint respawn.
 
 ### Pet doesn't follow / appears frozen
-The server only positions the pet once - movement is `PetFollow.client.lua` pivoting models in `Workspace/Pets` each Heartbeat. If pets freeze, check that the model has the `OwnerUserId` attribute and that PetFollow found the `Pets` folder (it waits 30s).
+The server only positions the pet once - movement is `PetFollow.client.lua` pivoting models in `Workspace/Pets` each Heartbeat. If pets freeze, check that the model has the `OwnerUserId` attribute and that `PetManager:Init` ran (it creates the `Pets` folder PetFollow waits for).
+
+### Swing doesn't move / flips
+Check `WishingTree.SwingSeat.SwingHinge` exists with `ActuatorType = Servo`, that both `SwingPivot` attachments share the same world CFrame, and that nothing re-anchored the seat. The drive loop only runs while `seat.Occupant` is set.
 
 ### Talent Show voting panel never appears
 The panel opens only for NON-host players when the server broadcasts `phase = "voting"` - in solo Studio testing you are the host, so the panel correctly stays hidden. Test with 2+ players (Studio: Test → Start 2 Players).
@@ -224,5 +254,5 @@ GraphUI looks up `Workspace.AlgebraAcademy.GraphBoard.GraphPaperGui.GraphArea` a
 
 ---
 
-**Last Updated:** 2025-12-01
+**Last Updated:** 2026-12-18
 **Project Version:** 0.4.0

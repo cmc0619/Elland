@@ -3,8 +3,10 @@
 	Music Note Hunt: 10 glowing eighth-note pickups hidden around the
 	whole map (hilltop, riverbank, boutique, stage, obby finish, plaza,
 	library, house, picnic, building area). Each note is a gold neon
-	model (note head + stem + flag) with sparkles, a point light, and a
-	server Heartbeat spin/bob loop.
+	model (note head + stem + flag) with sparkles and a point light. The
+	notes stand still on the server; HuntClient spins and bobs them locally
+	(a server loop pivoting 30 parts every frame was a steady stream of
+	network traffic for something purely cosmetic).
 
 	Collection is server-side and once per player: touched notes are
 	recorded in player data (HuntNotes, persisted by PlayerDataService),
@@ -18,7 +20,6 @@
 ]]
 
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -44,8 +45,6 @@ end
 local HUNT = Constants.HUNT
 local TOTAL_NOTES = #HUNT.NOTES
 
--- Spin/bob animation state: { model, baseCFrame, phase }
-local animatedNotes = {}
 -- player.UserId -> { [noteIndex] = os.clock() } touch debounce
 local touchDebounce = {}
 
@@ -54,6 +53,9 @@ local function buildNote(parent, index, position)
 	local model = Instance.new("Model")
 	model.Name = "Note" .. index
 	model:SetAttribute("NoteIndex", index)
+	-- Stream the whole note in/out as one unit so the client-side spin
+	-- never animates a half-loaded model
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
 
 	local gold = Color3.fromRGB(255, 205, 60)
 
@@ -196,16 +198,8 @@ function HuntManager:BuildNotes()
 	folder.Name = "MusicNotes"
 	folder.Parent = Workspace
 
-	table.clear(animatedNotes)
-
 	for index, position in ipairs(HUNT.NOTES) do
-		local model, head = buildNote(folder, index, position)
-
-		table.insert(animatedNotes, {
-			model = model,
-			base = CFrame.new(position),
-			phase = index * 0.9, -- Stagger so they don't bob in sync
-		})
+		local _, head = buildNote(folder, index, position)
 
 		head.Touched:Connect(function(hit)
 			local player = playerFromHit(hit)
@@ -228,29 +222,14 @@ function HuntManager:BuildNotes()
 	end
 end
 
--- Slow spin + gentle bob for every note (like the obby moving platforms)
-function HuntManager:StartAnimationLoop()
-	RunService.Heartbeat:Connect(function()
-		local t = os.clock()
-		for _, note in ipairs(animatedNotes) do
-			if note.model.Parent then
-				local bob = math.sin(t * 1.6 + note.phase) * HUNT.BOB_AMPLITUDE
-				local spin = CFrame.Angles(0, t * HUNT.SPIN_SPEED + note.phase, 0)
-				note.model:PivotTo(note.base * spin + Vector3.new(0, bob, 0))
-			end
-		end
-	end)
-end
-
 function HuntManager:Init(playerDataService, currencyManager)
 	self.PlayerDataService = playerDataService
 	self.CurrencyManager = currencyManager
 
 	self:BuildNotes()
-	self:StartAnimationLoop()
 
 	-- Send returning players their progress so collected notes stay hidden
-	Players.PlayerAdded:Connect(function(player)
+	local function onPlayerAdded(player)
 		task.spawn(function()
 			-- Wait for PlayerDataService to finish loading
 			while not self.PlayerDataService:GetData(player) and player.Parent do
@@ -260,12 +239,11 @@ function HuntManager:Init(playerDataService, currencyManager)
 				self:SendProgress(player)
 			end
 		end)
-	end)
+	end
+
+	Players.PlayerAdded:Connect(onPlayerAdded)
 	for _, player in ipairs(Players:GetPlayers()) do
-		task.spawn(function()
-			task.wait(1)
-			self:SendProgress(player)
-		end)
+		onPlayerAdded(player)
 	end
 
 	Players.PlayerRemoving:Connect(function(player)
