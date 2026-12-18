@@ -23,6 +23,11 @@ Constants.WORLD = {
 	GROUND_LEVEL = 10, -- Top surface of the base terrain (Y=0 to Y=10)
 	RIVER_START = Vector3.new(-300, 8, -100), -- Slightly below ground for river bed
 	RIVER_END = Vector3.new(300, 8, 100),
+	-- Sideways swing of the river's two S-bends, in studs. NEGATIVE on purpose:
+	-- with +30 the bends followed the Hub->Boutique and Hub->Building Area
+	-- diagonals, so those two paths ran down the middle of the river for
+	-- about 96 studs each. Mirrored, every path simply crosses the water.
+	RIVER_MEANDER_AMPLITUDE = -30,
 	TERRAIN_SIZE = Vector3.new(600, 10, 600),
 	HILL_BASE_RADIUS = 80, -- Ella's Lookout cone at ground level (wide base, gentle slope)
 }
@@ -124,7 +129,10 @@ Constants.NATURE = {
 
 -- Hub extras
 Constants.HUB = {
-	FOUNTAIN_OFFSET = Vector3.new(-16, 0, 24), -- Relative to Hub position, on land
+	-- Relative to the Hub, behind the bench. 31 studs from the river centerline
+	-- and 22 from the nearest path (the old (-16, 0, 24) spot sat on the
+	-- Library path). Re-check both distances if the river or zones move
+	FOUNTAIN_OFFSET = Vector3.new(0, 0, 32),
 }
 
 -- Cobble paths connecting the Hub to each zone (built by PolishBuilder)

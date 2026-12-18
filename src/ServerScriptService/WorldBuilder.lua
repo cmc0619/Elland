@@ -62,7 +62,7 @@ function WorldBuilder:CreateRiver()
 		local basePos = riverStart + (dir * (totalDist * t))
 
 		-- Add meandering (sine wave perpendicular to river direction)
-		local meanderOffset = math.sin(t * math.pi * 4) * 30
+		local meanderOffset = math.sin(t * math.pi * 4) * Constants.WORLD.RIVER_MEANDER_AMPLITUDE
 		local pos = basePos + (perp * meanderOffset)
 
 		-- FIRST: Carve the river channel into the terrain.

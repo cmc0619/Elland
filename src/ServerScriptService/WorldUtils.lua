@@ -28,7 +28,7 @@ local function buildRiverPoints()
 	for i = 0, segments do
 		local t = i / segments
 		local basePos = riverStart + (dir * (totalDist * t))
-		local meanderOffset = math.sin(t * math.pi * 4) * 30
+		local meanderOffset = math.sin(t * math.pi * 4) * Constants.WORLD.RIVER_MEANDER_AMPLITUDE
 		table.insert(riverPoints, basePos + (perp * meanderOffset))
 	end
 end

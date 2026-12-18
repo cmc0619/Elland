@@ -33,7 +33,7 @@ local function buildKeepOuts()
 		elseif zoneName == "BuildingArea" then
 			radius = 55 -- 80x80 build platform
 		elseif zoneName == "Hub" then
-			radius = 40 -- Platform, fountain, welcome sign
+			radius = 46 -- Platform, welcome sign, and the fountain (its far rim is 40 studs out)
 		end
 		table.insert(keepOuts, { center = zone.Position, radius = radius })
 	end
