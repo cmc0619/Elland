@@ -203,7 +203,7 @@ function TalentShowManager:EndShow()
 	notifyAll(show.hostName .. " got " .. show.applause .. " applause and " .. show.stars .. " stars!")
 
 	local host = show.host
-	if host and host.Parent then
+	if self.PlayerDataService and self.PlayerDataService:GetData(host) then
 		-- Coins scale with votes, capped so a big server can't break the economy
 		local coins = math.min(math.floor(total / SHOW.VOTES_PER_COIN), SHOW.MAX_COINS)
 		if coins > 0 and self.CurrencyManager then
@@ -211,11 +211,9 @@ function TalentShowManager:EndShow()
 		end
 
 		-- Persist stats (fields exist via migration-safe defaults)
-		local data = self.PlayerDataService and self.PlayerDataService:GetData(host)
-		if data then
-			self.PlayerDataService:UpdateData(host, "TalentShowsHosted", (data.TalentShowsHosted or 0) + 1)
-			self.PlayerDataService:UpdateData(host, "BestApplause", math.max(data.BestApplause or 0, total))
-		end
+		local data = self.PlayerDataService:GetData(host)
+		self.PlayerDataService:UpdateData(host, "TalentShowsHosted", (data.TalentShowsHosted or 0) + 1)
+		self.PlayerDataService:UpdateData(host, "BestApplause", math.max(data.BestApplause or 0, total))
 	end
 end
 
@@ -257,7 +255,11 @@ function TalentShowManager:Init(playerDataService, currencyManager)
 
 	Players.PlayerRemoving:Connect(function(player)
 		lastVoteTime[player.UserId] = nil
-		-- If the host leaves mid-show, wrap up gracefully
+	end)
+
+	-- If the host leaves mid-show, wrap up gracefully. This runs before
+	-- their final save, so the Coins they earned are part of it.
+	playerDataService:OnLeaving(function(player)
 		if activeShow and activeShow.host == player then
 			self:EndShow()
 		end

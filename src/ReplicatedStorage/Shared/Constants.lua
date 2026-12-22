@@ -140,6 +140,16 @@ Constants.PATHS = {
 	WIDTH = 6,
 	SEGMENT_LENGTH = 8,
 	LAMPPOST_INTERVAL = 5, -- One lamppost every N path segments
+	LAMPPOST_ZONE_MARGIN = 5, -- Lampposts stay this far outside every zone footprint
+}
+
+-- How much ground each zone's structure covers (X = width, Z = depth),
+-- centered on the zone's Position
+Constants.ZONE_FOOTPRINTS = {
+	EllasHouse = Vector3.new(30, 0, 25),
+	WordleLibrary = Vector3.new(35, 0, 30),
+	FashionBoutique = Vector3.new(30, 0, 30),
+	BuildingArea = Vector3.new(80, 0, 80),
 }
 
 -- Wordle Library Settings

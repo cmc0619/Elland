@@ -7,9 +7,9 @@
 	    at the spot you aimed at.
 	  - Delete mode: click/tap asks the server to delete the block you
 	    aimed at.
-	On a computer, R or right-click still deletes straight away in either
-	mode. The mode button exists because a phone has no R key and no right
-	mouse button - without it there was no way to delete a block on touch.
+	On a computer, R still deletes straight away in either mode. The mode
+	button exists because a phone has no R key. Right-click must NOT delete:
+	holding it is how you turn the camera, so looking around ate blocks.
 
 	The server re-validates everything - this script only reports what
 	the player aimed at.
@@ -90,6 +90,17 @@ local function requestDelete()
 	end
 end
 
+-- Send the clicked spot and which way that face points, so the server can
+-- put the new block against the face (on top, or beside)
+local function requestPlace()
+	local target = mouse.Target
+	if not target then
+		return
+	end
+	local normal = target.CFrame:VectorToWorldSpace(Vector3.FromNormalId(mouse.TargetSurface))
+	BuildPlaceRequest:FireServer(mouse.Hit.Position, normal)
+end
+
 local function hookTool(tool)
 	if tool.Name ~= "BuildTool" then
 		return
@@ -124,9 +135,7 @@ local function hookTool(tool)
 		if deleteMode then
 			requestDelete()
 		else
-			-- mouse.Hit is valid while the tool is equipped; send the full 3D
-			-- hit position so the server can stack blocks vertically
-			BuildPlaceRequest:FireServer(mouse.Hit.Position)
+			requestPlace()
 		end
 	end)
 
@@ -171,13 +180,13 @@ if player.Character then
 	watchContainer(player.Character)
 end
 
--- Quick delete on a computer: R key or right-click while the tool is equipped
+-- Quick delete on a computer: R key while the tool is equipped
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	if gameProcessed or not equippedTool then
 		return
 	end
 
-	if input.KeyCode == Enum.KeyCode.R or input.UserInputType == Enum.UserInputType.MouseButton2 then
+	if input.KeyCode == Enum.KeyCode.R then
 		requestDelete()
 	end
 end)

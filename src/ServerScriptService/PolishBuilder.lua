@@ -118,6 +118,21 @@ local function createLamppost(parent, position)
 	light.Parent = head
 end
 
+-- True inside (or right next to) the ground a zone's structure covers.
+-- The paths run on to each zone's center, but a lamppost there would stand
+-- inside the library or in the middle of the build plot.
+local function isOnZoneStructure(position)
+	local margin = Constants.PATHS.LAMPPOST_ZONE_MARGIN
+	for zoneName, footprint in pairs(Constants.ZONE_FOOTPRINTS) do
+		local center = Constants.ZONES[zoneName].Position
+		if math.abs(position.X - center.X) <= footprint.X / 2 + margin
+			and math.abs(position.Z - center.Z) <= footprint.Z / 2 + margin then
+			return true
+		end
+	end
+	return false
+end
+
 -- Cobble paths from the Hub to each zone, with lampposts along the way
 function PolishBuilder:BuildPaths(parent)
 	local pathSettings = Constants.PATHS
@@ -170,7 +185,7 @@ function PolishBuilder:BuildPaths(parent)
 				if lamppostCounter % pathSettings.LAMPPOST_INTERVAL == 0 then
 					local side = (lamppostCounter % 2 == 0) and 1 or -1
 					local lampPos = segPos + perp * (side * (pathSettings.WIDTH / 2 + 2))
-					if not WorldUtils:IsNearRiver(lampPos, 16) then
+					if not WorldUtils:IsNearRiver(lampPos, 16) and not isOnZoneStructure(lampPos) then
 						createLamppost(parent, Vector3.new(lampPos.X, GROUND_LEVEL, lampPos.Z))
 					end
 				end
