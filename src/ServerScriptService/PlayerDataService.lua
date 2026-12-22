@@ -188,6 +188,9 @@ function PlayerDataService:LoadData(player, session)
 				lockedElsewhere = false
 
 				local lock = lockOf(saved)
+				if session.leaving and not (lock and lock.Id == session.id) then
+					return nil -- Cancel: a visit that is already over must not take the lock
+				end
 				if lock and lock.Id ~= session.id and not takeOver
 					and os.time() - (tonumber(lock.Time) or 0) < LOCK_EXPIRY then
 					lockedElsewhere = true
@@ -211,10 +214,9 @@ function PlayerDataService:LoadData(player, session)
 		if success and data then
 			print(isNew and "Created new data for" or "Loaded data for", player.Name)
 			return true, data
+		elseif success and session.leaving then
+			return false, nil
 		elseif success and lockedElsewhere then
-			if session.leaving then
-				return false, nil
-			end
 			task.wait(LOCK_POLL)
 		else
 			failures += 1
