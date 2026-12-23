@@ -624,6 +624,16 @@ function WorldBuilder:BuildWorld()
 		end
 	end
 
+	-- Remove what Studio's Baseplate template leaves in the place. Its slab
+	-- sits higher than the riverbed, so it showed as a dark floor in the
+	-- river, and its spawn could be picked over the Hub's on a respawn.
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if (child.Name == "Baseplate" and child:IsA("BasePart"))
+			or (child.Name == "SpawnLocation" and child:IsA("SpawnLocation")) then
+			child:Destroy()
+		end
+	end
+
 	-- Clear terrain
 	Workspace.Terrain:Clear()
 

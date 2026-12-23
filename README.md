@@ -129,7 +129,7 @@ Elland/
    ```
 
 3. **Open Roblox Studio**
-   - Open a new Baseplate
+   - Open a new Baseplate (the game removes the template's Baseplate and SpawnLocation when it starts)
    - Click the **Rojo** plugin button, **Connect** to `localhost:34872`, and **Sync In**
 
 4. **Play**
