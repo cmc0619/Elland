@@ -76,7 +76,14 @@ In Rojo, when a directory contains an `init.lua` file, Rojo automatically infers
 ### Positions and Constants
 - All attraction positions/sizes/rewards/cooldowns live in `Constants` (`SWING`, `LIGHTING`, `NATURE`, `PATHS`, `HUB`, `BUILDING_SANDBOX`, `OBBY`, `SOCCER`, `STAGE`, `TALENT_SHOW`, `NUTCRACKER`, `SEASONS`, `ALGEBRA`, `FAMILY`, `PETS`, `BAKERY`, `HUNT`) - never hardcode coordinates in builders. New sections should be purely additive tables like these
 - New attractions were placed far from the river diagonal (RIVER_START (-300,-100) to RIVER_END (300,100) passes through the Hub with a 30-stud meander). `WORLD.RIVER_MEANDER_AMPLITUDE` is NEGATIVE on purpose: at +30 the bends followed the Boutique and Building Area diagonals, so those two cobble paths ran down the middle of the river. The Hub platform still bridges the river at the map center, and the fountain sits at `HUB.FOUNTAIN_OFFSET` (0, 0, 32), clear of both the channel and the paths. Always check `WorldUtils:DistanceToRiver` before placing anything new near the map center
+- `Constants.ZONE_FOOTPRINTS` holds the ground size of the House, Library, Boutique and build platform. `WorldBuilder` builds from it and `PolishBuilder` keeps lampposts out of it (the paths themselves run on to each zone center)
 - When adding a structure anywhere the NatureBuilder scatter might reach, add a keep-out circle in `NatureBuilder`'s `buildKeepOuts()` (see the PETS/BAKERY/ALGEBRA entries)
+
+### Player Data (PlayerDataService)
+- Sessions are keyed by the Player OBJECT, not the UserId: a quick rejoin is a new session, so the old visit's cleanup can never unload the new visit's data
+- The saved profile carries a `SessionLock` (`{ Id, Time }`) while a session is live. Loading takes it, autosave refreshes it, the leaving save clears it, and every write is cancelled if somebody else holds it. A server that finds a live lock waits up to `LOCK_WAIT` seconds, then takes over. Always go through `UpdateAsync` - a plain `SetAsync` would skip the lock
+- Anything that changes a leaving player's data belongs in `PlayerDataService:OnLeaving(callback)`, which runs BEFORE the final save. A `PlayerRemoving` handler runs too late: the save has already started
+- `BindToClose` waits for every running request, including the save of a player who has already left (when the last player leaves, theirs is the only one)
 
 ### Economy and Rewards
 - ALL currency awards go through `CurrencyManager:AddCurrency` server-side with per-player cooldown tables keyed by `UserId` (obby winner 5 min, soccer goal 1 min, stage perform 2 min, talent show 10 min server-wide, sandbox rate limit 0.15 s, bake perfect bonus 2 min, Linear Lab 5 min + 10-coin session cap, graph bonus 5 min)
@@ -84,7 +91,7 @@ In Rojo, when a directory contains an `init.lua` file, Rojo automatically infers
 
 ### Wave 2: Talent Show (TalentShowManager / TalentShowUI)
 - Extends Ella's Stage (requires StageManager to init first - it looks up `Workspace.EllasStage`)
-- Server-managed state machine: one `activeShow` table; `task.delay` opens the voting window (last 30s) and ends the show; a host leaving mid-show triggers `EndShow` via PlayerRemoving
+- Server-managed state machine: one `activeShow` table; `task.delay` opens the voting window (last 30s) and ends the show; a host leaving mid-show triggers `EndShow` via `PlayerDataService:OnLeaving`, so the payout is in their final save
 - Remotes: `TalentShowEvent` (server→all: phases start/voting/end) + `TalentShowVote` (client→server: "applause"/"star", rate-limited 1/sec per player server-side, performer blocked)
 - Payout: `min(floor(totalVotes / VOTES_PER_COIN), MAX_COINS)`; persists `TalentShowsHosted` / `BestApplause` (migration-safe DEFAULT_DATA fields)
 - TalentShowUI only opens for non-hosts during the voting phase; client debounce mirrors the server limit
@@ -126,6 +133,7 @@ In Rojo, when a directory contains an `init.lua` file, Rojo automatically infers
 - Guesses: any five letters A-Z. Do NOT validate against `Constants.WORDLE.WORDS` - the daily word normally comes from the API and is not in that list, so list-only validation makes the puzzle unwinnable
 - `progress.TodayWord` pins each player's word for the day (every server fetches its own random word); `selectDailyWord()` can yield, so call it BEFORE reading/modifying progress
 - WordleUI locks input (`Busy`) from submit until the reveal finishes, restores a finished board instead of auto-closing, and uses `SessionToken` so animations/timers from a closed session never touch a reopened board. While open it sinks the letter keys with ContextActionService so typing doesn't walk the character
+- A guess sent after midnight from a board opened the day before is NOT scored: `HandleGuess` sends today's board (`newDay = true`) instead, and `HandleNewGame` blanks the grid before painting
 
 ### Leaderstats
 - `ObbyManager` creates `leaderstats["Obby Stage"]`; `SoccerManager` adds `leaderstats["Goals"]`. Both create the `leaderstats` folder if missing and guard with `FindFirstChild`, so init order between them doesn't matter
@@ -142,7 +150,9 @@ In Rojo, when a directory contains an `init.lua` file, Rojo automatically infers
 - Server modules fire the shared `NotifyPlayer` RemoteEvent (created by `NutcrackerBuilder` if missing - newer modules use the same `FindFirstChild`-or-create pattern); `ClientController:ShowNotification(text)` renders a toast. Reuse this for any new one-liner world events (TalentShowManager and AlgebraManager already do)
 
 ### Building Sandbox
-- Blocks are session-only (`Workspace/PlayerBuilds/<UserId>`), cap 200/player, 2-stud grid snap, owner-only delete. Persistence via `Constants.BUILDING`/DataStore is future work
+- Blocks are session-only (`Workspace/PlayerBuilds/<UserId>`), cap 200/player, 2-stud grid snap, no overlapping blocks, owner-only delete. Persistence via `Constants.BUILDING`/DataStore is future work
+- `BuildPlaceRequest(position, normal)`: the server moves the block half a block out along the clicked face before snapping. Snapping the clicked spot itself buried side-placed blocks halfway in their neighbor
+- Right-click must not delete: holding it turns the camera. Delete is R or the Mode button
 
 ### Stage Audio
 - `Constants.STAGE.CHOIR_SONGS` is intentionally EMPTY. Never invent audio asset IDs - the owner uploads/licenses audio and pastes `rbxassetid://...` IDs; `StageManager` only plays when the list is non-empty
@@ -254,5 +264,5 @@ GraphUI looks up `Workspace.AlgebraAcademy.GraphBoard.GraphPaperGui.GraphArea` a
 
 ---
 
-**Last Updated:** 2026-12-18
+**Last Updated:** 2026-12-22
 **Project Version:** 0.4.0

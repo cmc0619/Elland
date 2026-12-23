@@ -382,10 +382,12 @@ function WorldBuilder:BuildStructure(config)
 			Vector3.new(pos.X, wallTop + 0.5, pos.Z), config.RoofColor)
 	end
 
-	-- Optional physical door
+	-- Optional physical door. It hangs OPEN: swung outward at the left edge
+	-- of the doorway, so the whole opening is clear to walk through.
 	if config.Door then
-		newPart("Door", Vector3.new(4, 8, 0.5),
-			Vector3.new(pos.X, GROUND_LEVEL + baseHeight + 4, frontZ - 0.5),
+		local doorLength = 4
+		newPart("Door", Vector3.new(0.5, 8, doorLength),
+			Vector3.new(pos.X - doorWidth / 2 - 0.25, GROUND_LEVEL + baseHeight + 4, frontZ - 0.5 - doorLength / 2),
 			BrickColor.new("Brown"))
 	end
 
@@ -444,7 +446,7 @@ function WorldBuilder:CreateEllasHouse()
 	self:BuildStructure({
 		Name = "EllasHouse",
 		Position = pos,
-		Size = Vector3.new(30, 0, 25),
+		Size = Constants.ZONE_FOOTPRINTS.EllasHouse,
 		WallHeight = 12,
 		WallColor = BrickColor.new("Light yellow"),
 		RoofColor = BrickColor.new("Bright red"),
@@ -466,7 +468,7 @@ function WorldBuilder:CreateWordleLibrary()
 	self:BuildStructure({
 		Name = "WordleLibrary",
 		Position = pos,
-		Size = Vector3.new(35, 0, 30),
+		Size = Constants.ZONE_FOOTPRINTS.WordleLibrary,
 		WallHeight = 14,
 		WallColor = BrickColor.new("Lavender"),
 		RoofColor = BrickColor.new("Dark indigo"),
@@ -488,7 +490,7 @@ function WorldBuilder:CreateFashionBoutique()
 	self:BuildStructure({
 		Name = "FashionBoutique",
 		Position = pos,
-		Size = Vector3.new(30, 0, 30),
+		Size = Constants.ZONE_FOOTPRINTS.FashionBoutique,
 		WallHeight = 14,
 		WallColor = BrickColor.new("Pink"),
 		WallMaterial = Enum.Material.Glass,
@@ -512,7 +514,8 @@ function WorldBuilder:CreateBuildingArea()
 	-- Just a large platform for building
 	local platform = Instance.new("Part")
 	platform.Name = "BuildingPlatform"
-	platform.Size = Vector3.new(80, 1, 80)
+	local footprint = Constants.ZONE_FOOTPRINTS.BuildingArea
+	platform.Size = Vector3.new(footprint.X, 1, footprint.Z)
 	platform.Position = Vector3.new(pos.X, GROUND_LEVEL + 0.5, pos.Z)
 	platform.Anchored = true
 	platform.BrickColor = BrickColor.new("Sand yellow")

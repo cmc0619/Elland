@@ -235,7 +235,7 @@ function CurrencyManager:Init(playerDataService)
 	end)
 
 	-- Notify players of their currency once their data is loaded
-	Players.PlayerAdded:Connect(function(player)
+	local function sendBalanceWhenLoaded(player)
 		task.spawn(function()
 			-- Wait for PlayerDataService to finish loading
 			while not self.PlayerDataService:GetData(player) and player.Parent do
@@ -245,14 +245,12 @@ function CurrencyManager:Init(playerDataService)
 				CurrencyChanged:FireClient(player, self:GetCurrency(player), 0)
 			end
 		end)
-	end)
+	end
 
-	-- Also handle players already in game (for Studio testing)
+	Players.PlayerAdded:Connect(sendBalanceWhenLoaded)
+	-- Also handle players who joined before this script got here
 	for _, player in ipairs(Players:GetPlayers()) do
-		task.spawn(function()
-			task.wait(1)
-			CurrencyChanged:FireClient(player, self:GetCurrency(player), 0)
-		end)
+		sendBalanceWhenLoaded(player)
 	end
 
 	print("CurrencyManager initialized")

@@ -590,24 +590,8 @@ function WordleUI:UnbindTyping()
 	ContextActionService:UnbindAction(TYPING_ACTION)
 end
 
--- Open Wordle UI
-function WordleUI:Open()
-	if self.IsOpen then return end
-	if not self.ScreenGui then self:CreateUI() end
-
-	self.IsOpen = true
-	self.SessionToken = self.SessionToken + 1
-	local token = self.SessionToken
-
-	self.ScreenGui.Enabled = true
-
-	self.CurrentGuess = ""
-	self.CurrentRow = 1
-	self.Finished = false
-	self.PendingSubmit = nil
-	self.Busy = true -- Until the server sends today's board (HandleNewGame)
-	self:SetMessage("Opening today's puzzle...")
-
+-- Blank every cell and keyboard key
+function WordleUI:ResetBoard()
 	-- Reset visual state of grid
 	for row = 1, Constants.WORDLE.MAX_ATTEMPTS do
 		for col = 1, Constants.WORDLE.WORD_LENGTH do
@@ -629,6 +613,27 @@ function WordleUI:Open()
 		button.BackgroundColor3 = COLORS.KEY_BG
 		button.TextColor3 = COLORS.TEXT
 	end
+end
+
+-- Open Wordle UI
+function WordleUI:Open()
+	if self.IsOpen then return end
+	if not self.ScreenGui then self:CreateUI() end
+
+	self.IsOpen = true
+	self.SessionToken = self.SessionToken + 1
+	local token = self.SessionToken
+
+	self.ScreenGui.Enabled = true
+
+	self.CurrentGuess = ""
+	self.CurrentRow = 1
+	self.Finished = false
+	self.PendingSubmit = nil
+	self.Busy = true -- Until the server sends today's board (HandleNewGame)
+	self:SetMessage("Opening today's puzzle...")
+
+	self:ResetBoard()
 
 	self:BindTyping()
 
@@ -689,6 +694,9 @@ function WordleUI:HandleNewGame(data)
 
 	local guesses = type(data.guesses) == "table" and data.guesses or {}
 
+	-- Start clean: at midnight the open board still shows yesterday's rows
+	self:ResetBoard()
+
 	-- Restore previous attempts (no animation)
 	for i, guess in ipairs(guesses) do
 		if type(guess) == "table" and type(guess.result) == "table" then
@@ -716,7 +724,7 @@ function WordleUI:HandleNewGame(data)
 		end
 	else
 		self.Finished = false
-		self:SetMessage("Guess the Wordle")
+		self:SetMessage(data.newDay and "It's a new day - here's a fresh puzzle!" or "Guess the Wordle")
 	end
 end
 

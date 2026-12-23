@@ -292,7 +292,13 @@ function WordleManager:HandleGuess(player, guess)
 		return
 	end
 
-	self:StartDayIfNeeded(progress, serverWord)
+	-- The day changed while the board was open. This guess was made against
+	-- yesterday's clues, so don't score it: send today's fresh board.
+	if self:StartDayIfNeeded(progress, serverWord) then
+		self.PlayerDataService:UpdateData(player, "Wordle", progress)
+		self:SendGameState(player, true)
+		return
+	end
 
 	-- Check if already complete
 	if progress.TodayComplete then
@@ -394,8 +400,9 @@ function WordleManager:HandleGuess(player, guess)
 	self.PlayerDataService:UpdateData(player, "Wordle", progress)
 end
 
--- Send current game state to player
-function WordleManager:SendGameState(player)
+-- Send current game state to player. isNewDay = the board they had open
+-- was yesterday's, so the UI can say why it was swapped.
+function WordleManager:SendGameState(player, isNewDay)
 	local serverWord = selectDailyWord() -- May yield; resolve before touching progress
 
 	local progress = self:GetPlayerProgress(player)
@@ -413,6 +420,7 @@ function WordleManager:SendGameState(player)
 		guesses = progress.TodayGuesses,
 		complete = progress.TodayComplete,
 		won = progress.TodayWon,
+		newDay = isNewDay == true,
 		-- Only revealed once the day is over (lets the UI say what it was)
 		answer = (progress.TodayComplete and not progress.TodayWon) and progress.TodayWord or nil,
 		stats = {

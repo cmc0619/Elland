@@ -221,6 +221,7 @@ function BakeShopUI:CreateRecipeRow(parent, item, order)
 		end
 		if BakeStartRequest then
 			self.StartRequestedAt = now
+			self.RequestedItemId = item.Id
 			BakeStartRequest:FireServer(item.Id)
 		end
 	end)
@@ -408,9 +409,12 @@ function BakeShopUI:Open(bakedItems, currency)
 	self.ScreenGui.Enabled = true
 end
 
--- Close the menu
+-- Close the menu. A bake the server hasn't answered yet is called off:
+-- nothing is charged until the minigame finishes.
 function BakeShopUI:Close()
 	self.IsOpen = false
+	self.StartRequestedAt = nil
+	self.RequestedItemId = nil
 	self.ScreenGui.Enabled = false
 end
 
@@ -439,8 +443,11 @@ function BakeShopUI:Init()
 	-- Bake accepted by the server: run the minigame
 	if BakeStartResult then
 		BakeStartResult.OnClientEvent:Connect(function(result)
-			self.StartRequestedAt = nil
 			if result.success then
+				if not self.IsOpen or result.itemId ~= self.RequestedItemId then
+					return -- The player closed the menu (or picked another recipe) meanwhile
+				end
+				self.StartRequestedAt = nil
 				if self.IsBaking then
 					return -- Already running a minigame; never stack a second panel
 				end
@@ -448,6 +455,7 @@ function BakeShopUI:Init()
 					self:RunMinigame(result.itemId, result.duration, result.steps)
 				end)
 			else
+				self.StartRequestedAt = nil
 				self:ShowFeedback(result.error or "Could not start baking", true)
 			end
 		end)

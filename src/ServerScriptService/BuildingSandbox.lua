@@ -5,11 +5,12 @@
 	Flow:
 	  - A "Get Build Tool" ProximityPrompt at the platform gives the player
 	    a code-created Build Tool (Tool + Handle).
-	  - The client (BuildToolClient) fires BuildPlaceRequest with the mouse
-	    hit position on click, and BuildDeleteRequest with the mouse target
-	    on R / right-click.
-	  - The server validates everything: plot bounds, 2-stud grid snap,
-	    per-player block cap, and a placement rate limit. Blocks live in
+	  - The client (BuildToolClient) fires BuildPlaceRequest with the spot
+	    it clicked and which way that face points, and BuildDeleteRequest
+	    with the mouse target in Delete mode or on R.
+	  - The server validates everything: plot bounds, 2-stud grid snap, no
+	    overlapping blocks, per-player block cap, and a placement rate
+	    limit. Blocks live in
 	    Workspace/PlayerBuilds/<UserId> and only their owner can delete them.
 	  - A "Clear my plot" prompt removes all of the player's blocks.
 
@@ -57,16 +58,30 @@ local function getPlayerFolder(player)
 	return folder
 end
 
--- Snap a world position to the build grid. X/Z snap to the 2-stud grid;
--- Y snaps to block-height layers above the platform surface so blocks can
--- stack vertically when clicking on top of existing blocks.
+-- Which way the clicked face points, as a clean one-axis direction.
+-- Anything odd from the client counts as "up", a click on the floor.
+local function cleanNormal(normal)
+	if typeof(normal) ~= "Vector3" or not (normal.Magnitude > 0.5 and normal.Magnitude < 2) then
+		return Vector3.new(0, 1, 0)
+	end
+	local x, y, z = math.abs(normal.X), math.abs(normal.Y), math.abs(normal.Z)
+	if y >= x and y >= z then
+		return Vector3.new(0, math.sign(normal.Y), 0)
+	elseif x >= z then
+		return Vector3.new(math.sign(normal.X), 0, 0)
+	end
+	return Vector3.new(0, 0, math.sign(normal.Z))
+end
+
+-- Snap the CENTER of a new block to the build grid. X/Z snap to the 2-stud
+-- grid; Y snaps to block-height layers above the platform surface.
 local function snapToGrid(position)
 	local _, platformTop = getPlotInfo()
 	local grid = SANDBOX.GRID_SIZE
 	local blockHeight = SANDBOX.BLOCK_SIZE.Y
 	local x = math.round(position.X / grid) * grid
 	local z = math.round(position.Z / grid) * grid
-	local layer = math.round((position.Y - platformTop) / blockHeight)
+	local layer = math.round((position.Y - platformTop - blockHeight / 2) / blockHeight)
 	local y = platformTop + blockHeight / 2 + layer * blockHeight
 	-- Never below the platform surface, never above the max build height
 	local minY = platformTop + blockHeight / 2
@@ -81,8 +96,27 @@ local function isInsidePlot(position)
 		and math.abs(position.Z - zonePos.Z) <= halfSize
 end
 
--- Server-authoritative block placement
-function BuildingSandbox:HandlePlaceRequest(player, position)
+-- Would a block centered here share space with any player's block?
+-- Blocks that only touch are fine.
+local function overlapsBlock(position)
+	local size = SANDBOX.BLOCK_SIZE
+	local slack = 0.01
+	for _, folder in ipairs(buildsFolder:GetChildren()) do
+		for _, block in ipairs(folder:GetChildren()) do
+			local offset = block.Position - position
+			if math.abs(offset.X) < size.X - slack
+				and math.abs(offset.Y) < size.Y - slack
+				and math.abs(offset.Z) < size.Z - slack then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Server-authoritative block placement. `position` is the clicked spot and
+-- `normal` the direction the clicked face points.
+function BuildingSandbox:HandlePlaceRequest(player, position, normal)
 	if typeof(position) ~= "Vector3" then
 		return
 	end
@@ -99,8 +133,10 @@ function BuildingSandbox:HandlePlaceRequest(player, position)
 		return
 	end
 
-	local snapped = snapToGrid(position)
-	if not isInsidePlot(snapped) then
+	-- The block sits against the clicked face, so its center is half a
+	-- block out from there
+	local snapped = snapToGrid(position + cleanNormal(normal) * SANDBOX.BLOCK_SIZE / 2)
+	if not isInsidePlot(snapped) or overlapsBlock(snapped) then
 		return
 	end
 
@@ -167,7 +203,7 @@ function BuildingSandbox:GiveBuildTool(player)
 
 	local tool = Instance.new("Tool")
 	tool.Name = "BuildTool"
-	tool.ToolTip = "Click: place block | R or Right-click: delete"
+	tool.ToolTip = "Click: place block | R: delete"
 	tool.RequiresHandle = true
 	tool.CanBeDropped = false
 
@@ -244,8 +280,8 @@ function BuildingSandbox:Init()
 	buildsFolder.Name = "PlayerBuilds"
 	buildsFolder.Parent = Workspace
 
-	BuildPlaceRequest.OnServerEvent:Connect(function(player, position)
-		self:HandlePlaceRequest(player, position)
+	BuildPlaceRequest.OnServerEvent:Connect(function(player, position, normal)
+		self:HandlePlaceRequest(player, position, normal)
 	end)
 
 	BuildDeleteRequest.OnServerEvent:Connect(function(player, target)
