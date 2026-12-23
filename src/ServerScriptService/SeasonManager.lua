@@ -73,7 +73,7 @@ function SeasonManager:GetCurrentSeason()
 end
 
 -- Gentle snowfall covering the whole map from high above.
--- The emitter sheet floats above the top of Ella's Lookout (hilltop is 62
+-- The emitter sheet floats above the top of Ella's Lookout (hilltop is 40
 -- studs above the ground) so it snows up there too, and flakes live long
 -- enough to reach the ground everywhere else.
 local function buildMapSnow(parent, season)

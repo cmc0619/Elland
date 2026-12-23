@@ -15,10 +15,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Constants = require(ReplicatedStorage.Shared.Constants)
+local WorldUtils = require(script.Parent.WorldUtils)
 
 local WorldBuilder = {}
 
-local GROUND_LEVEL = 10 -- Top surface of the base terrain (Y=0 to Y=10)
+local GROUND_LEVEL = 10 -- Top surface of the base terrain (Y=-16 to Y=10)
+local VOXEL = 4 -- Terrain is stored in 4-stud cubes
 
 -- Create grass terrain
 function WorldBuilder:CreateTerrain()
@@ -27,10 +29,9 @@ function WorldBuilder:CreateTerrain()
 	local terrain = Workspace.Terrain
 	terrain:Clear()
 
-	-- Thin grass layer: TERRAIN_SIZE is (600, 10, 600), centered at Y=5
-	-- so the terrain spans Y=0 to Y=10.
+	-- One flat block with its top at ground level, thick enough for the riverbed
 	local size = Constants.WORLD.TERRAIN_SIZE
-	local center = Vector3.new(0, size.Y / 2, 0)
+	local center = Vector3.new(0, GROUND_LEVEL - size.Y / 2, 0)
 
 	terrain:FillBlock(
 		CFrame.new(center),
@@ -41,141 +42,145 @@ function WorldBuilder:CreateTerrain()
 	print("Base terrain created")
 end
 
--- Create the meandering river
+--[[
+	Reshape the terrain inside a box to match WorldUtils:GetGroundHeight.
+
+	Every voxel is worked out once and stores HOW FULL it is, which is what
+	makes Roblox draw a smooth slope. Do not go back to stacking FillBlock /
+	FillCylinder calls: the hill's cylinders ended up standing on edge as a
+	thin wall that buried the tree, and each overlapping river block dug out
+	part of the water the block before it had just poured.
+]]
+local function shapeTerrain(minCorner, maxCorner)
+	local size = Constants.WORLD.TERRAIN_SIZE
+	local waterLevel = Constants.WORLD.RIVER_WATER_LEVEL
+
+	-- Stay on the map and on the voxel grid
+	local minX = math.floor(math.max(minCorner.X, -size.X / 2) / VOXEL) * VOXEL
+	local minY = math.floor(minCorner.Y / VOXEL) * VOXEL
+	local minZ = math.floor(math.max(minCorner.Z, -size.Z / 2) / VOXEL) * VOXEL
+	local countX = math.ceil((math.min(maxCorner.X, size.X / 2) - minX) / VOXEL)
+	local countY = math.ceil((maxCorner.Y - minY) / VOXEL)
+	local countZ = math.ceil((math.min(maxCorner.Z, size.Z / 2) - minZ) / VOXEL)
+
+	local materials, solids, liquids = {}, {}, {}
+	for x = 1, countX do
+		materials[x], solids[x], liquids[x] = {}, {}, {}
+		for y = 1, countY do
+			materials[x][y], solids[x][y], liquids[x][y] = {}, {}, {}
+		end
+
+		for z = 1, countZ do
+			local height, inRiver = WorldUtils:GetGroundHeight(
+				Vector3.new(minX + (x - 0.5) * VOXEL, 0, minZ + (z - 0.5) * VOXEL))
+			local material = if inRiver then Enum.Material.Sand else Enum.Material.Grass
+
+			for y = 1, countY do
+				local bottom = minY + (y - 1) * VOXEL
+				local solid = math.clamp((height - bottom) / VOXEL, 0, 1)
+				local liquid = 0
+				if inRiver and solid < 1 and height < waterLevel then
+					liquid = math.clamp((waterLevel - bottom) / VOXEL, 0, 1)
+				end
+
+				materials[x][y][z] = if solid > 0 then material else Enum.Material.Air
+				solids[x][y][z] = solid
+				liquids[x][y][z] = liquid
+			end
+		end
+	end
+
+	local corner = Vector3.new(minX, minY, minZ)
+	Workspace.Terrain:WriteVoxelChannels(
+		Region3.new(corner, corner + Vector3.new(countX, countY, countZ) * VOXEL),
+		VOXEL,
+		{ SolidMaterial = materials, SolidOccupancy = solids, LiquidOccupancy = liquids }
+	)
+end
+
+-- Create the river: sandy channel with sloping banks, filled with water
 function WorldBuilder:CreateRiver()
 	print("Creating river...")
 
-	local terrain = Workspace.Terrain
-	local riverStart = Constants.WORLD.RIVER_START
-	local riverEnd = Constants.WORLD.RIVER_END
+	local minCorner, maxCorner = WorldUtils:GetRiverBounds()
+	local bottomY = GROUND_LEVEL - Constants.WORLD.TERRAIN_SIZE.Y
+	shapeTerrain(
+		Vector3.new(minCorner.X, bottomY, minCorner.Z),
+		Vector3.new(maxCorner.X, GROUND_LEVEL, maxCorner.Z)
+	)
 
-	-- Create river path with meanders
-	local segments = 100 -- Increased to prevent gaps
-	local totalDist = (riverEnd - riverStart).Magnitude
-	local dir = (riverEnd - riverStart).Unit
-	local perp = Vector3.new(-dir.Z, 0, dir.X) -- Perpendicular vector for meandering
-
-	for i = 0, segments do
-		local t = i / segments
-
-		-- Base position along the line
-		local basePos = riverStart + (dir * (totalDist * t))
-
-		-- Add meandering (sine wave perpendicular to river direction)
-		local meanderOffset = math.sin(t * math.pi * 4) * Constants.WORLD.RIVER_MEANDER_AMPLITUDE
-		local pos = basePos + (perp * meanderOffset)
-
-		-- FIRST: Carve the river channel into the terrain.
-		-- Ground surface is at Y=10. Carve from Y=5 to Y=15 so the channel
-		-- is 5 studs deep and any grass above the waterline is removed.
-		local airPos = Vector3.new(pos.X, 10, pos.Z)
-		terrain:FillBlock(
-			CFrame.new(airPos),
-			Vector3.new(28, 10, 28), -- Slightly wider than water for banks
-			Enum.Material.Air
-		)
-
-		-- SECOND: Lay a sandy riverbed so no grass is left under the water.
-		-- Bed fills Y=4.2 to Y=5.4, slightly wider than the water.
-		local bedPos = Vector3.new(pos.X, 4.8, pos.Z)
-		terrain:FillBlock(
-			CFrame.new(bedPos),
-			Vector3.new(24, 1.2, 24),
-			Enum.Material.Sand
-		)
-
-		-- THIRD: Fill with water.
-		-- Water fills Y=5 to Y=9.8 (surface just below ground level).
-		local waterPos = Vector3.new(pos.X, 7.4, pos.Z)
-		terrain:FillBlock(
-			CFrame.new(waterPos),
-			Vector3.new(22, 4.8, 22), -- Narrower than air carving for natural banks
-			Enum.Material.Water
-		)
-	end
-
-	print("River created - channel carved 5 studs deep, sand bed, water surface at Y=9.8")
+	print("River created")
 end
 
 -- Create Ella's Lookout - the big hill with the wishing tree and swing
 function WorldBuilder:CreateEllasLookout()
 	print("Creating Ella's Lookout...")
 
-	local pos = Constants.ZONES.EllasLookout.Position -- Y=70 is the TOP of the hill
-	local terrain = Workspace.Terrain
-
-	-- Hill parameters
-	local hillBaseY = GROUND_LEVEL
-	local hillTopY = pos.Y
-	local hillHeight = hillTopY - hillBaseY -- 60 studs tall
+	local pos = Constants.ZONES.EllasLookout.Position
 	local hillCenterX = pos.X
 	local hillCenterZ = pos.Z
-	local baseRadius = Constants.WORLD.HILL_BASE_RADIUS -- Wide base for gentle slope
+	local surfaceY = pos.Y -- The flat hilltop that the tree stands on
 
-	-- Create hill using stacked cylinders (creates a cone shape).
-	-- NOTE: Terrain:FillCylinder's axis runs along the CFrame's Z axis,
-	-- so the CFrame must be rotated 90 degrees to make each layer horizontal.
-	local layers = 30
-	for i = 0, layers do
-		local progress = i / layers -- 0 to 1 from bottom to top
-
-		-- Current layer height
-		local layerY = hillBaseY + (hillHeight * progress)
-
-		-- Radius decreases as we go up (creates cone shape)
-		local layerRadius = baseRadius * (1 - progress * 0.85) -- Shrinks to 15% at top
-
-		if layerRadius > 3 then
-			terrain:FillCylinder(
-				CFrame.new(hillCenterX, layerY, hillCenterZ) * CFrame.Angles(math.rad(90), 0, 0),
-				4, -- Height of each cylinder layer
-				layerRadius,
-				Enum.Material.Grass
-			)
-		end
-	end
-
-	-- Add a flat top to the hill for the tree
-	terrain:FillCylinder(
-		CFrame.new(hillCenterX, hillTopY - 2, hillCenterZ) * CFrame.Angles(math.rad(90), 0, 0),
-		4,
-		15, -- Flat top radius
-		Enum.Material.Grass
+	local radius = Constants.WORLD.HILL_BASE_RADIUS
+	shapeTerrain(
+		Vector3.new(hillCenterX - radius, GROUND_LEVEL, hillCenterZ - radius),
+		Vector3.new(hillCenterX + radius, surfaceY, hillCenterZ + radius)
 	)
-
-	-- The top terrain layer is a 4-stud-thick cylinder CENTERED on hillTopY,
-	-- so the real walking surface sits 2 studs above hillTopY. Plant the tree
-	-- on the actual surface or the trunk ends up buried in the hilltop.
-	local surfaceY = hillTopY + 2
 
 	-- Create the tree ON TOP of the hill
 	local tree = Instance.new("Model")
 	tree.Name = "WishingTree"
 
-	-- Tree trunk
+	-- Tree trunk: stands on the hilltop, with its top hidden in the leaves
 	local trunk = Instance.new("Part")
 	trunk.Name = "Trunk"
-	trunk.Size = Vector3.new(3, 15, 3)
-	trunk.Position = Vector3.new(hillCenterX, surfaceY + 7.5, hillCenterZ) -- Trunk base rests on the hilltop surface
+	trunk.Size = Vector3.new(3, 22, 3)
+	trunk.Position = Vector3.new(hillCenterX, surfaceY + 11, hillCenterZ)
 	trunk.Anchored = true
 	trunk.Material = Enum.Material.Wood
 	trunk.BrickColor = BrickColor.new("Brown")
 	trunk.Parent = tree
 
-	-- Tree foliage
-	local foliage = Instance.new("Part")
-	foliage.Name = "Foliage"
-	foliage.Shape = Enum.PartType.Ball
-	foliage.Size = Vector3.new(20, 20, 20)
-	foliage.Position = Vector3.new(hillCenterX, surfaceY + 20, hillCenterZ) -- Above trunk
-	foliage.Anchored = true
-	-- Decorative canopy: the swing hangs just below it, and solid leaves
-	-- colliding with the seated player's head is what flipped sitters
-	-- upside down. NatureBuilder's trees are non-collidable for the same reason.
-	foliage.CanCollide = false
-	foliage.Material = Enum.Material.Grass
-	foliage.BrickColor = BrickColor.new("Dark green")
-	foliage.Parent = tree
+	-- Leafy crown: { offset from the foot of the trunk, size, color }. It
+	-- starts above head height, so the trunk and the swing stay in plain view.
+	-- Decorative only: solid leaves colliding with the seated player's head is
+	-- what flipped sitters upside down. NatureBuilder's trees are
+	-- non-collidable for the same reason.
+	local crown = {
+		{ Vector3.new(0, 26, 0), 18, Color3.fromRGB(70, 145, 75) },
+		{ Vector3.new(0, 32, 0), 12, Color3.fromRGB(101, 180, 92) },
+		{ Vector3.new(7, 24, 3), 12, Color3.fromRGB(84, 160, 84) },
+		{ Vector3.new(-8, 23, -2), 12, Color3.fromRGB(84, 160, 84) },
+		{ Vector3.new(2, 24, -8), 12, Color3.fromRGB(101, 180, 92) },
+		{ Vector3.new(-2, 23, 8), 12, Color3.fromRGB(70, 145, 75) },
+	}
+	for _, leaves in ipairs(crown) do
+		local foliage = Instance.new("Part")
+		foliage.Name = "Foliage"
+		foliage.Shape = Enum.PartType.Ball
+		foliage.Size = Vector3.new(leaves[2], leaves[2], leaves[2])
+		foliage.Position = Vector3.new(hillCenterX, surfaceY, hillCenterZ) + leaves[1]
+		foliage.Anchored = true
+		foliage.CanCollide = false
+		foliage.Material = Enum.Material.Grass
+		foliage.Color = leaves[3]
+		foliage.Parent = tree
+	end
+
+	-- Limbs reaching from the trunk into the crown, on the sides away from the swing
+	for _, tip in ipairs({ Vector3.new(-8, 20, -2), Vector3.new(1, 20, -7), Vector3.new(-2, 20, 7) }) do
+		local from = Vector3.new(hillCenterX, surfaceY + 12, hillCenterZ)
+		local to = Vector3.new(hillCenterX, surfaceY, hillCenterZ) + tip
+		local limb = Instance.new("Part")
+		limb.Name = "Limb"
+		limb.Size = Vector3.new(1, 1, (to - from).Magnitude)
+		limb.CFrame = CFrame.lookAt((from + to) / 2, to)
+		limb.Anchored = true
+		limb.CanCollide = false
+		limb.Material = Enum.Material.Wood
+		limb.BrickColor = BrickColor.new("Brown")
+		limb.Parent = tree
+	end
 
 	-- Swing branch, long enough to stick out past the trunk so the swing
 	-- hangs clear of it
@@ -277,7 +282,7 @@ function WorldBuilder:CreateEllasLookout()
 	self:CreateSpawn("LookoutSpawn", Vector3.new(hillCenterX - 100, 12, hillCenterZ),
 		BrickColor.new("Bright green"), -90)
 
-	print("Ella's Lookout created - cone hill with the wishing tree and swing")
+	print("Ella's Lookout created - smooth hill with the wishing tree and swing")
 end
 
 --[[
@@ -625,9 +630,8 @@ function WorldBuilder:BuildWorld()
 	print("Cleaned up old world")
 
 	-- Build new world. Order matters:
-	-- 1. Base terrain, 2. Hill, 3. River LAST of the terrain passes so the
-	--    channel carving removes any grass (e.g. from the hill) that would
-	--    otherwise poke into the water, then structures on top.
+	-- the flat ground first, then the hill and river shaped into it, then
+	-- the structures on top.
 	self:CreateTerrain()
 	self:CreateEllasLookout()
 	self:CreateRiver()

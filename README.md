@@ -259,6 +259,7 @@ Creates the `OpenWordleUI` / `OpenFashionUI` RemoteEvents and the glowing prompt
 - [ ] Algebra Academy: Linear Lab serves 5 linear-only questions, correct answers pay +2 Coins (cap 10), wrong answers reveal the answer, cooldown enforced; stats persist after rejoin
 - [ ] Graphing Easel: `y=2x+1` draws a line, `y=x^2-4` draws a parabola, `x=-2` draws vertical, garbage shows the friendly error; first graph pays +2 Coins (then cooldown)
 - [ ] Nutcracker tree twinkles and shows the toast notification
+- [ ] The hill is a smooth walk to the top; the river is deep with no grass ridges, and you can walk out at the banks
 - [ ] The swing: "Sit on Swing" seats you, the swing eases into a gentle back-and-forth, jumping gets you off and it settles; no trees/grass inside the river water
 - [ ] (In Dec 1-Jan 6, or with a tweaked test window) Winter: map-wide snow, fairy lights on lampposts, snow-tinted canopies, heavier plaza snow
 
