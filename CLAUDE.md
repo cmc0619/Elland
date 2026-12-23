@@ -63,10 +63,10 @@ In Rojo, when a directory contains an `init.lua` file, Rojo automatically infers
   2. `NatureBuilder` - Seeded (`NATURE.TREE_SEED`) tree/flower scatter with keep-outs (river, paths, hill+swing, zone structures, all attraction areas including Pet Corner, the Bake Shop, and the Algebra Academy)
   3. `BuildingSandbox`, `ObbyManager`, `SoccerManager`, `StageManager`, `TalentShowManager`, `NutcrackerBuilder`, `FamilyBuilder`, `PetManager`, `BakeryManager`, `HuntManager`, `AlgebraManager` - the attractions
   4. `SeasonManager` - seasonal overlay LAST among builders (it decorates what the others built: lampposts, canopies, plaza snow)
-- `WorldUtils` provides `DistanceToRiver` (recomputes the meander from `Constants.WORLD`, including `RIVER_MEANDER_AMPLITUDE` - `WorldBuilder:CreateRiver` reads the same constant, so the carved channel and the helper cannot drift apart), `DistanceToSegment2D`, and `DistanceToNearestPath` - reuse these for any new scatter/placement logic
+- `WorldUtils` provides `GetGroundHeight` (the river channel and hill shape - `WorldBuilder` builds the terrain from it, so the helpers and the real ground cannot drift apart), `DistanceToRiver`, `DistanceToSegment2D`, and `DistanceToNearestPath` - reuse these for any new scatter/placement logic
 - Only the **Hub** SpawnLocation is `Enabled` (`WorldBuilder:CreateSpawn`). The other five pads are disabled teleport targets that `ZoneManager` looks up by name - with six enabled neutral spawns Roblox picked a random one on every join/respawn
 - Facing cheat-sheet (every one of these was wrong at least once): a `Seat` faces its own **-Z**; a `WedgePart`'s tall face is **+Z** and it slopes down toward -Z; a `ParticleEmitter` shoots out of the part's **Top** face unless `EmissionDirection` says otherwise (snow needs `Bottom`); a SurfaceGui on `Front` is on the **-Z** face. Work out which way a part needs to point before placing benches, roofs, signs, or emitters
-- Terrain:FillCylinder's axis runs along the CFrame's **Z axis** - rotate 90 degrees to make horizontal layers. For cylinder PARTS, the axis runs along the part's **X axis** - rotate about Z (`CFrame.Angles(0, 0, math.rad(90))`) to stand them up (fountain basin, candy canes, nutcracker hat, cupcake wrappers)
+- `Terrain:FillCylinder`'s axis runs along the CFrame's **Y axis**, so an unrotated CFrame already gives a flat disc (this note used to say Z, and the hill became a thin wall on edge). For cylinder PARTS, the axis runs along the part's **X axis** - rotate about Z (`CFrame.Angles(0, 0, math.rad(90))`) to stand them up (fountain basin, candy canes, nutcracker hat, cupcake wrappers)
 
 ### The Swing (WorldBuilder + InteractionManager, `Constants.SWING`)
 - The swing is a RIGID pendulum: seat + two welded, massless, non-colliding rope parts hanging from the branch on ONE `HingeConstraint` (axis along the branch, both attachments at the pivot with identical world orientation). Do not go back to `RopeConstraint`s: ropes only limit distance, so the seated player's weight tipped the seat over, and nothing ever made it swing
@@ -198,18 +198,20 @@ Commits go directly to `main`. **CRITICAL:** Always push commits to remote immed
 - [ ] Talent Show: host → all-player toast, voting panel for others in last 30s, rate limit, payout + confetti + results, 10-min cooldown, host-leave ends show
 - [ ] Algebra: 5 linear-only questions, server-side scoring, +2/correct (cap 10), 5-min cooldown, stats persist; easel graphs `y=2x+1` / `y=x^2-4` / `x=-2`, friendly error on garbage, +2 first-graph bonus
 - [ ] Winter window (or temp test window): map snow, fairy lights, canopy tint, boosted plaza snow
+- [ ] Hill: walk up it from every side without jumping; River: continuous deep water, no ridges, and you can swim to the bank and walk out
 - [ ] Swing: prompt seats you, eases into a swing, jump off and it settles; no trees/grass in the river
 - [ ] On a phone (or Studio's device emulator): every menu fits on screen, block delete works via the Mode button
 
 ## Terrain and Positioning Lessons Learned
 
 ### Issue #2: FillBlock Y is the CENTER, not the bottom
-- Base terrain Y=0 to Y=10 (center Y=5); ground level `Constants.WORLD.GROUND_LEVEL = 10`
+- Base terrain Y=-16 to Y=10 (`TERRAIN_SIZE.Y` = 26); ground level `Constants.WORLD.GROUND_LEVEL = 10`
 - Spawn locations need `CanCollide = true` or players fall through
 
 ### Issue #3: River/Water Construction
-- Carve with Air FIRST (wider), Sand bed SECOND, Water THIRD; water surface at Y=9.8
-- `CreateRiver` runs after the hill pass so carving removes hill grass from the water
+- The river and the hill are both shaped by `shapeTerrain` in `WorldBuilder`: it works out every voxel ONCE from `WorldUtils:GetGroundHeight` and writes how full it is, which gives smooth slopes. Never go back to overlapping FillBlock/FillCylinder passes: each river block dug out part of the water the one before had poured (dry grass ridges across half the river), and the hill's cylinders stood on edge as a thin wall that buried the tree
+- Sizes are in `Constants.WORLD` (`RIVER_*`, `HILL_*`); the hill's height is `ZONES.EllasLookout.Position.Y`, the hilltop SURFACE. Hunt note 1 sits on the hilltop - move it if the height changes
+- Water surface at Y=9.8, 14 studs deep in the middle. `TERRAIN_SIZE.Y` must leave ground under the riverbed, and its sides and bottom must sit on multiples of 4
 - Keep all new scatter/structures out of the channel: use `WorldUtils:IsNearRiver(pos, clearance)`
 
 ## Common Issues
@@ -264,5 +266,5 @@ GraphUI looks up `Workspace.AlgebraAcademy.GraphBoard.GraphPaperGui.GraphArea` a
 
 ---
 
-**Last Updated:** 2026-12-22
+**Last Updated:** 2026-12-23
 **Project Version:** 0.4.0

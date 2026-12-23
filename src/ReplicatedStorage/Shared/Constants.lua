@@ -20,16 +20,23 @@ Constants.XP_MULTIPLIER = 1.5 -- Each level requires 1.5x more XP
 
 -- World Layout Positions
 Constants.WORLD = {
-	GROUND_LEVEL = 10, -- Top surface of the base terrain (Y=0 to Y=10)
-	RIVER_START = Vector3.new(-300, 8, -100), -- Slightly below ground for river bed
+	GROUND_LEVEL = 10, -- Top surface of the base terrain (Y=-16 to Y=10)
+	RIVER_START = Vector3.new(-300, 8, -100), -- Centerline ends (only X and Z matter)
 	RIVER_END = Vector3.new(300, 8, 100),
 	-- Sideways swing of the river's two S-bends, in studs. NEGATIVE on purpose:
 	-- with +30 the bends followed the Hub->Boutique and Hub->Building Area
 	-- diagonals, so those two paths ran down the middle of the river for
 	-- about 96 studs each. Mirrored, every path simply crosses the water.
 	RIVER_MEANDER_AMPLITUDE = -30,
-	TERRAIN_SIZE = Vector3.new(600, 10, 600),
-	HILL_BASE_RADIUS = 80, -- Ella's Lookout cone at ground level (wide base, gentle slope)
+	RIVER_HALF_WIDTH = 16, -- Centerline to the top of the bank
+	RIVER_BED_HALF_WIDTH = 4, -- Centerline to where the bank starts rising
+	RIVER_DEPTH = 14, -- Water depth in the middle
+	RIVER_WATER_LEVEL = 9.8, -- Water surface, just below the grass
+	-- Thick enough to hold the riverbed. All three sizes must keep the block's
+	-- sides and bottom on multiples of 4 (the terrain voxel size)
+	TERRAIN_SIZE = Vector3.new(600, 26, 600),
+	HILL_BASE_RADIUS = 80, -- Ella's Lookout at ground level
+	HILL_TOP_RADIUS = 15, -- Flat top, room for the tree and the swing's arc
 }
 
 -- Zones with world positions (terrain is Y=0 to Y=10, spawns at Y=12)
@@ -44,7 +51,7 @@ Constants.ZONES = {
 	EllasLookout = {
 		Name = "Ella's Lookout",
 		Description = "A big hill with a tree and swing - perfect for thinking",
-		Position = Vector3.new(200, 70, -200),
+		Position = Vector3.new(200, 50, -200), -- Y is the hilltop surface
 		Color = Color3.fromRGB(100, 200, 100),
 		SpawnName = "LookoutSpawn",
 	},
@@ -231,7 +238,7 @@ Constants.HUNT = {
 	SPIN_SPEED = 1.2, -- Radians per second
 	BOB_AMPLITUDE = 0.5, -- Studs up/down
 	NOTES = {
-		Vector3.new(194, 73, -196), -- 1: Hilltop by the swing (easy landmark)
+		Vector3.new(194, 51, -196), -- 1: Hilltop by the swing (easy landmark)
 		Vector3.new(30, 12, -40), -- 2: Riverbank near the Hub
 		Vector3.new(200, 13, 200), -- 3: Inside the Fashion Boutique
 		Vector3.new(-40, 13.5, -140), -- 4: Center stage
